@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Admin — Report Manager</title>
+<title>Admin — IR-F01 Report Manager</title>
+<meta name="robots" content="noindex">
 <link rel="stylesheet" href="portal.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="pdf-lib.min.js"></script>
 </head>
 <body>
 <div class="topbar">
@@ -28,39 +28,81 @@
         <h2 style="margin:0;margin-right:auto">All reports</h2>
         <button class="btn sm" id="newBtn">+ New</button>
       </div>
-      <input id="rsearch" placeholder="Search…" style="margin-bottom:8px">
+      <input id="rsearch" placeholder="Search customer, serial, machine…" style="margin-bottom:8px">
       <table class="list"><tbody id="rlist"><tr><td class="empty">Loading…</td></tr></tbody></table>
     </div>
 
     <div class="card">
       <h2 id="formTitle">New report</h2>
+      <p class="muted" style="margin:-6px 0 4px">IR-F01, R1 — Report of Installation and Operation / تقرير تركيب وتشغيل</p>
       <form id="rform" autocomplete="off">
         <div class="row">
-          <div><label>Report No.</label><input id="reportNo" required></div>
-          <div><label>Date</label><input id="date" type="date" required></div>
+          <div><label>Client account (who can see this report)</label><select id="clientUid" required></select></div>
+          <div><label>Report No. (internal)</label><input id="reportNo" required></div>
         </div>
-        <label>Title</label><input id="title" placeholder="e.g. CCTV Installation Report" required>
-        <div class="row">
-          <div><label>Client</label><select id="clientUid" required></select></div>
-          <div><label>Technician</label><input id="technician"></div>
-        </div>
-        <label>Location / Site</label><input id="location">
 
-        <label>Work items</label>
-        <table class="list items">
-          <thead><tr><th>Description</th><th style="width:70px">Qty</th><th style="width:80px">Unit</th><th style="width:120px">Status</th><th style="width:34px"></th></tr></thead>
-          <tbody id="items"></tbody>
-        </table>
-        <button type="button" class="btn sm ghost" id="addItem" style="margin-top:6px">+ Add item</button>
+        <fieldset>
+          <legend>Report details / بيانات التقرير</legend>
+          <div class="row">
+            <div><label>Date / التاريخ</label><input id="date" type="date" required></div>
+            <div><label>Customer Name / إسم العميل</label><input id="customerName" dir="auto" required></div>
+          </div>
+          <div class="row">
+            <div><label>Type of Machine / نوع الماكينة</label><input id="machineType" dir="auto" list="machineTypes"></div>
+            <div><label>Serial No. / الرقم التسلسلي</label><input id="serialNo" dir="auto"></div>
+          </div>
+          <label>Location / الموقع</label><input id="location" dir="auto">
+        </fieldset>
 
-        <label>Findings / Observations</label><textarea id="findings"></textarea>
-        <label>Recommendations</label><textarea id="recommendations"></textarea>
+        <fieldset>
+          <legend>Page 1 — Installation &amp; Operation / التركيب والتشغيل</legend>
+          <div class="radios">
+            <label><input type="radio" name="installStatus" value="done"> Installation and operation been done / تم التركيب والتشغيل</label>
+            <label><input type="radio" name="installStatus" value="not_done"> Non installation and operation / لم يتم التركيب أو التشغيل</label>
+            <label><input type="radio" name="installStatus" value=""> Leave blank</label>
+          </div>
+          <label>If not installed / not operated, specify why / في حالة عدم التركيب أو التشغيل حدد السبب</label>
+          <textarea id="reason" dir="auto" rows="4"></textarea>
+          <div class="counter" id="reasonCount"></div>
+        </fieldset>
 
-        <label>Status</label>
-        <select id="status">
-          <option value="draft">Draft — only admin can see</option>
-          <option value="published">Published — client can see &amp; download</option>
-        </select>
+        <fieldset>
+          <legend>Page 2 — Machine Receipt / تقرير إستلام ماكينة</legend>
+          <label>Machine condition / حالة الماكينة</label>
+          <textarea id="machineCondition" dir="auto" rows="7"></textarea>
+          <div class="counter" id="conditionCount"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Signatures / التوقيع</legend>
+          <div class="row">
+            <div>
+              <label>Person In charge / إسم المسؤول</label><input id="personInCharge" dir="auto">
+              <label>Signature (draw below)</label>
+              <canvas class="sigpad" id="sigPersonPad"></canvas>
+              <div class="sigrow"><span class="muted">Sign with mouse or finger</span><button type="button" class="btn sm ghost" data-clear="person">Clear</button></div>
+            </div>
+            <div>
+              <label>Engineer / إسم المهندس</label><input id="engineer" dir="auto">
+              <label>Signature (draw below)</label>
+              <canvas class="sigpad" id="sigEngineerPad"></canvas>
+              <div class="sigrow"><span class="muted">Sign with mouse or finger</span><button type="button" class="btn sm ghost" data-clear="engineer">Clear</button></div>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Output</legend>
+          <div class="radios">
+            <label><input type="checkbox" id="pageP1" checked> Page 1 — Installation &amp; Operation</label>
+            <label><input type="checkbox" id="pageP2" checked> Page 2 — Machine Receipt</label>
+          </div>
+          <label>Status</label>
+          <select id="status">
+            <option value="draft">Draft — only admin can see</option>
+            <option value="published">Published — client can see &amp; download</option>
+          </select>
+        </fieldset>
 
         <div class="actions">
           <button class="btn ok" type="submit" id="saveBtn">Save</button>
@@ -79,11 +121,11 @@
     <div class="card">
       <h2>Add client account</h2>
       <form id="cform" autocomplete="off">
-        <label>Client / Company name</label><input id="cname" required>
+        <label>Client / Company name</label><input id="cname" dir="auto" required>
         <label>Email (used to log in)</label><input id="cemail" type="email" required>
         <label>Temporary password (min. 6 characters)</label><input id="cpw" type="text" minlength="6" required>
         <div class="actions"><button class="btn" type="submit" id="cbtn">Create client</button></div>
-        <p class="muted">Give the client their email and temporary password. They can change it with “Forgot password?” on the login page.</p>
+        <p class="muted">Give the client their email and temporary password. They can set their own password with “Forgot password?” on the login page.</p>
         <div id="cmsg" class="msg"></div>
       </form>
     </div>
@@ -96,66 +138,102 @@
     </div>
   </section>
 </div>
+<datalist id="machineTypes"></datalist>
 
 <script type="module">
 import {
   auth, db, requireRole, signOut, createClientAccount, esc,
   doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, getDocs, serverTimestamp
 } from "./firebase-init.js";
-import { COMPANY } from "./firebase-config.js";
-import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf } from "./report-pdf.js";
+import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf, linesNeeded, LIMITS, fmtDate, fontsReady } from "./report-pdf.js";
 
 const $ = id => document.getElementById(id);
-const FIELDS = ["reportNo", "date", "title", "clientUid", "technician", "location", "findings", "recommendations", "status"];
+const FIELDS = ["reportNo", "clientUid", "date", "customerName", "machineType", "serialNo", "location", "reason", "machineCondition", "personInCharge", "engineer", "status"];
 let me, reports = [], clients = [], currentId = null;
 
-const msg = (box, t, cls = "ok") => { $(box).textContent = t; $(box).className = `msg show ${cls}`; if (cls === "ok") setTimeout(() => $(box).className = "msg", 3500); };
+const msg = (box, t, cls = "ok") => { $(box).textContent = t; $(box).className = `msg show ${cls}`; if (cls === "ok") setTimeout(() => $(box).className = "msg", 4000); };
 
 // ---------- Tabs
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
   $("tab-reports").classList.toggle("hidden", b.dataset.tab !== "reports");
   $("tab-clients").classList.toggle("hidden", b.dataset.tab !== "clients");
+  if (b.dataset.tab === "reports") { pads.person.resize(); pads.engineer.resize(); }
 });
 
-// ---------- Work-item rows
-const STATUSES = ["Completed", "Installed", "Repaired", "Configured", "Pending", "Replaced", "Not working"];
-function addItemRow(it = {}) {
-  const tr = document.createElement("tr");
-  tr.innerHTML = `
-    <td><input class="i-desc" value="${esc(it.desc)}"></td>
-    <td><input class="i-qty" value="${esc(it.qty)}"></td>
-    <td><input class="i-unit" value="${esc(it.unit ?? "pcs")}"></td>
-    <td><input class="i-status" list="statuses" value="${esc(it.status ?? "Completed")}"></td>
-    <td><button type="button" class="btn sm danger" title="Remove">×</button></td>`;
-  tr.querySelector("button").onclick = () => tr.remove();
-  $("items").appendChild(tr);
+// ---------- Signature pads
+class SigPad {
+  constructor(canvas) {
+    this.cv = canvas; this.value = ""; this.drawing = false;
+    canvas.addEventListener("pointerdown", e => { this.drawing = true; this.cv.setPointerCapture(e.pointerId); this.last = this.pt(e); this.dot(this.last); });
+    canvas.addEventListener("pointermove", e => { if (!this.drawing) return; const p = this.pt(e); this.line(this.last, p); this.last = p; });
+    const end = () => { if (!this.drawing) return; this.drawing = false; this.value = this.export(); };
+    canvas.addEventListener("pointerup", end); canvas.addEventListener("pointerleave", end); canvas.addEventListener("pointercancel", end);
+    window.addEventListener("resize", () => this.resize());
+    this.resize();
+  }
+  resize() {
+    const r = this.cv.getBoundingClientRect(); if (!r.width) return;
+    const d = window.devicePixelRatio || 1;
+    this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d);
+    this.c = this.cv.getContext("2d"); this.c.setTransform(d, 0, 0, d, 0, 0);
+    this.c.strokeStyle = this.c.fillStyle = "#0b2a6b"; this.c.lineWidth = 2.2; this.c.lineCap = this.c.lineJoin = "round";
+    this.show(this.value);
+  }
+  pt(e) { const r = this.cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+  dot(p) { this.c.beginPath(); this.c.arc(p.x, p.y, 1.1, 0, Math.PI * 2); this.c.fill(); }
+  line(a, b) { this.c.beginPath(); this.c.moveTo(a.x, a.y); this.c.lineTo(b.x, b.y); this.c.stroke(); }
+  clear() { this.value = ""; if (!this.c) return; this.c.save(); this.c.setTransform(1, 0, 0, 1, 0, 0); this.c.clearRect(0, 0, this.cv.width, this.cv.height); this.c.restore(); }
+  show(src) {
+    this.clear(); this.value = src || ""; if (!src || !this.c) return;
+    const img = new Image();
+    img.onload = () => {
+      const r = this.cv.getBoundingClientRect();
+      const k = Math.min((r.width - 20) / img.width, (r.height - 16) / img.height, 1);
+      this.c.drawImage(img, 10, (r.height - img.height * k) / 2, img.width * k, img.height * k);
+    };
+    img.src = src;
+  }
+  export() { // crop to the ink and return a PNG data URL
+    const { width: w, height: h } = this.cv, d = this.c.getImageData(0, 0, w, h).data;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return "";
+    const pad = 4; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
+    const out = document.createElement("canvas"); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
+    out.getContext("2d").drawImage(this.cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+    return out.toDataURL("image/png");
+  }
 }
-document.body.insertAdjacentHTML("beforeend", `<datalist id="statuses">${STATUSES.map(s => `<option value="${s}">`).join("")}</datalist>`);
-$("addItem").onclick = () => addItemRow();
+const pads = { person: new SigPad($("sigPersonPad")), engineer: new SigPad($("sigEngineerPad")) };
+document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => pads[b.dataset.clear].clear());
 
-function readItems() {
-  return [...$("items").querySelectorAll("tr")].map(tr => ({
-    desc: tr.querySelector(".i-desc").value.trim(),
-    qty: tr.querySelector(".i-qty").value.trim(),
-    unit: tr.querySelector(".i-unit").value.trim(),
-    status: tr.querySelector(".i-status").value.trim()
-  })).filter(i => i.desc);
+// ---------- Line counters (the paper form has fixed ruled lines)
+function updateCounters() {
+  for (const [field, box, label] of [["reason", "reasonCount", "lines on page 1"], ["machineCondition", "conditionCount", "lines on page 2"]]) {
+    const n = $(field).value.trim() ? linesNeeded(field, $(field).value) : 0, max = LIMITS[field];
+    $(box).textContent = n > max ? `${n} / ${max} ${label} — too long, the extra text will be cut off in the PDF` : `${n} / ${max} ${label}`;
+    $(box).classList.toggle("over", n > max);
+  }
 }
+$("reason").addEventListener("input", updateCounters);
+$("machineCondition").addEventListener("input", updateCounters);
+fontsReady().then(updateCounters);
 
 // ---------- Form <-> data
 function nextReportNo() {
-  const y = new Date().getFullYear();
-  const nums = reports.map(r => (String(r.reportNo).match(new RegExp(`^RPT-${y}-(\\d+)$`)) || [])[1]).filter(Boolean).map(Number);
-  return `RPT-${y}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4, "0")}`;
+  const y = new Date().getFullYear(), re = new RegExp(`^IR-${y}-(\\d+)$`);
+  const nums = reports.map(r => (String(r.reportNo).match(re) || [])[1]).filter(Boolean).map(Number);
+  return `IR-${y}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4, "0")}`;
 }
 
 function formData() {
   const d = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
   const c = clients.find(x => x.id === d.clientUid);
-  d.clientName = c?.name || "";
-  d.clientEmail = c?.email || "";
-  d.items = readItems();
+  d.clientName = c?.name || ""; d.clientEmail = c?.email || "";
+  d.installStatus = document.querySelector('input[name="installStatus"]:checked')?.value || "";
+  d.sigPerson = pads.person.value; d.sigEngineer = pads.engineer.value;
+  d.pages = { p1: $("pageP1").checked, p2: $("pageP2").checked };
   return d;
 }
 
@@ -164,19 +242,27 @@ function fillForm(r) {
   $("formTitle").textContent = r ? `Edit ${r.reportNo}` : "New report";
   FIELDS.forEach(f => $(f).value = r?.[f] ?? "");
   if (!r) { $("reportNo").value = nextReportNo(); $("date").value = new Date().toISOString().slice(0, 10); $("status").value = "draft"; }
-  $("items").innerHTML = "";
-  (r?.items?.length ? r.items : [{}]).forEach(addItemRow);
+  const st = r?.installStatus ?? "";
+  document.querySelectorAll('input[name="installStatus"]').forEach(x => x.checked = x.value === st);
+  pads.person.show(r?.sigPerson || ""); pads.engineer.show(r?.sigEngineer || "");
+  $("pageP1").checked = r?.pages?.p1 !== false; $("pageP2").checked = r?.pages?.p2 !== false;
   $("delBtn").disabled = !r;
-  renderReports();
+  updateCounters(); renderReports();
 }
+
+// Pre-fill the customer name from the chosen client account
+$("clientUid").addEventListener("change", () => {
+  const c = clients.find(x => x.id === $("clientUid").value);
+  if (c && !$("customerName").value.trim()) $("customerName").value = c.name || "";
+});
 
 // ---------- Lists
 function renderReports() {
   const q = $("rsearch").value.toLowerCase();
-  const list = reports.filter(r => [r.reportNo, r.title, r.clientName, r.date].join(" ").toLowerCase().includes(q));
+  const list = reports.filter(r => [r.reportNo, r.customerName, r.clientName, r.machineType, r.serialNo, r.date].join(" ").toLowerCase().includes(q));
   $("rlist").innerHTML = list.length ? list.map(r => `
     <tr class="click ${r.id === currentId ? "sel" : ""}" data-id="${r.id}">
-      <td><b>${esc(r.reportNo)}</b><br><span class="muted">${esc(r.clientName)} · ${esc(r.date)}</span></td>
+      <td><b>${esc(r.reportNo)}</b> · ${esc(fmtDate(r.date))}<br><span class="muted" dir="auto">${esc(r.customerName)}${r.serialNo ? " · S/N " + esc(r.serialNo) : ""}</span></td>
       <td style="text-align:right"><span class="badge ${esc(r.status)}">${esc(r.status)}</span></td>
     </tr>`).join("") : `<tr><td class="empty">No reports yet. Click “+ New”.</td></tr>`;
 }
@@ -187,8 +273,10 @@ function renderClients() {
   $("clientUid").innerHTML = `<option value="">— select client —</option>` +
     clients.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.email)})</option>`).join("");
   $("clist").innerHTML = clients.length ? clients.map(c => `
-    <tr><td>${esc(c.name)}</td><td>${esc(c.email)}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td></tr>`).join("")
+    <tr><td dir="auto">${esc(c.name)}</td><td>${esc(c.email)}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td></tr>`).join("")
     : `<tr><td colspan="3" class="empty">No clients yet.</td></tr>`;
+  const types = [...new Set(reports.map(r => r.machineType).filter(Boolean))];
+  $("machineTypes").innerHTML = types.map(t => `<option value="${esc(t)}">`).join("");
 }
 
 async function loadAll() {
@@ -196,7 +284,8 @@ async function loadAll() {
     getDocs(collection(db, "reports")),
     getDocs(query(collection(db, "users"), where("role", "==", "client")))
   ]);
-  reports = rs.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.reportNo).localeCompare(String(a.reportNo)));
+  reports = rs.docs.map(d => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.reportNo).localeCompare(String(a.reportNo)));
   clients = cs.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const keep = $("clientUid").value;
   renderClients(); $("clientUid").value = keep;
@@ -222,10 +311,11 @@ $("rform").addEventListener("submit", async e => {
   finally { $("saveBtn").disabled = false; }
 });
 
-const pdfFromForm = () => { const d = formData(); return [buildReportPdf(d, COMPANY), d]; };
-$("previewBtn").onclick = () => viewPdf(pdfFromForm()[0]);
-$("printBtn").onclick = () => printPdf(pdfFromForm()[0]);
-$("dlBtn").onclick = () => { const [p, d] = pdfFromForm(); downloadPdf(p, pdfFileName(d)); };
+const make = () => buildReportPdf(formData());
+const guard = p => p.catch(err => msg("rmsg", "PDF error: " + err.message, "err"));
+$("previewBtn").onclick = () => guard(viewPdf(make));
+$("printBtn").onclick = () => guard(printPdf(make));
+$("dlBtn").onclick = () => guard(downloadPdf(make, pdfFileName(formData())));
 
 $("delBtn").onclick = async () => {
   if (!currentId || !confirm(`Delete report ${$("reportNo").value}? This cannot be undone.`)) return;
