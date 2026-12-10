@@ -395,7 +395,7 @@ function renderClients() {
 $("clist").addEventListener("click", async e => {
   const b = e.target.closest("button[data-reset]"); if (!b) return;
   b.disabled = true;
-  try { await sendPasswordResetEmail(auth, b.dataset.reset); msg("cmsg", `Password reset email sent to ${b.dataset.reset}.`); }
+  try { await sendPasswordResetEmail(auth, b.dataset.reset, { url: location.origin + "/login.html" }); msg("cmsg", `Password reset email sent to ${b.dataset.reset}.`); }
   catch (err) { msg("cmsg", err.message, "err"); }
   finally { b.disabled = false; }
 });

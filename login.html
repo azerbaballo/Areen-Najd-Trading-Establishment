@@ -90,8 +90,8 @@ $("ff").addEventListener("submit", async e => {
   $("fgo").disabled = true;
   try {
     auth.languageCode = "en";
-    await sendPasswordResetEmail(auth, email);
-    show("fmsg", `If <b>${esc(email)}</b> has an account, a reset link is on its way. Check your inbox and the <b>spam / junk</b> folder. The email comes from <i>noreply@ante-ede03.firebaseapp.com</i>.`, "ok");
+    await sendPasswordResetEmail(auth, email, { url: location.origin + "/login.html" });
+    show("fmsg", `If <b>${esc(email)}</b> has an account, a reset link is on its way. Check your inbox and the <b>spam / junk</b> folder — the email is from <i>Areen Najd Client Portal (noreply@ante-ede03.firebaseapp.com)</i>. Open the link, choose a new password, then tap <b>Continue</b> to come back and sign in.`, "ok");
     cooldown = Date.now() + 60000;
     let s = 60; const t = setInterval(() => { $("fgo").textContent = --s > 0 ? `Send again in ${s}s` : "Send reset link"; if (s <= 0) { clearInterval(t); $("fgo").disabled = false; } }, 1000);
     return;
