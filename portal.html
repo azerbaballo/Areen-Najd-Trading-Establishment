@@ -17,10 +17,10 @@
 <div class="wrap">
   <div class="card">
     <h2>My Reports <span class="muted" style="font-weight:400">/ تقاريري</span></h2>
-    <input id="search" placeholder="Search by machine, serial no., location or date…" style="max-width:380px;margin-bottom:12px">
+    <input id="search" placeholder="Search by report type, machine, serial no. or date…" style="max-width:380px;margin-bottom:12px">
     <div style="overflow-x:auto">
     <table class="list">
-      <thead><tr><th>Date</th><th>Machine</th><th>Serial No.</th><th>Location</th><th>Status</th><th style="text-align:right">PDF</th></tr></thead>
+      <thead><tr><th>Date</th><th>Report</th><th>Machine</th><th>Serial No.</th><th>Result</th><th style="text-align:right">PDF</th></tr></thead>
       <tbody id="rows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
     </table>
     </div>
@@ -30,20 +30,23 @@
 
 <script type="module">
 import { auth, db, requireRole, signOut, collection, query, where, getDocs, esc } from "./firebase-init.js";
-import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf, fmtDate } from "./report-pdf.js";
+import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf, fmtDate, REPORT_TYPES, typeOf } from "./report-pdf.js";
 
 const $ = id => document.getElementById(id);
 let reports = [];
-const STATUS = { done: "Installed & operating", not_done: "Not installed / not operating" };
+const result = r => typeOf(r) === "MR"
+  ? ({ yes: "Maintenance done", no: "Maintenance not done" }[r.serviceDone] || "—")
+  : ({ done: "Installed & operating", not_done: "Not installed / not operating" }[r.installStatus] || "—");
 
 function render() {
   const q = $("search").value.toLowerCase();
-  const list = reports.filter(r => [r.machineType, r.serialNo, r.location, r.date, fmtDate(r.date), r.reportNo].join(" ").toLowerCase().includes(q));
+  const list = reports.filter(r => [r.machineType, r.serialNo, r.location, r.date, fmtDate(r.date), r.reportNo, REPORT_TYPES[typeOf(r)].title].join(" ").toLowerCase().includes(q));
   $("rows").innerHTML = list.length ? list.map(r => `
     <tr>
       <td style="white-space:nowrap">${esc(fmtDate(r.date))}</td>
-      <td dir="auto">${esc(r.machineType)}</td><td>${esc(r.serialNo)}</td><td dir="auto">${esc(r.location)}</td>
-      <td>${esc(STATUS[r.installStatus] || "—")}</td>
+      <td>${esc(REPORT_TYPES[typeOf(r)].title)}<br><span class="muted">${esc(r.reportNo)}</span></td>
+      <td dir="auto">${esc(r.machineType)}</td><td>${esc(r.serialNo)}</td>
+      <td>${esc(result(r))}</td>
       <td style="text-align:right;white-space:nowrap">
         <button class="btn sm ghost" data-a="view" data-id="${r.id}">View</button>
         <button class="btn sm ghost" data-a="print" data-id="${r.id}">Print</button>

@@ -34,27 +34,34 @@
 
     <div class="card">
       <h2 id="formTitle">New report</h2>
-      <p class="muted" style="margin:-6px 0 4px">IR-F01, R1 — Report of Installation and Operation / تقرير تركيب وتشغيل</p>
+      <p class="muted" style="margin:-6px 0 4px" id="formSub"></p>
       <form id="rform" autocomplete="off">
         <div class="row">
-          <div><label>Client account (who can see this report)</label><select id="clientUid" required></select></div>
+          <div><label>Report type / نوع التقرير</label>
+            <select id="reportType">
+              <option value="IR">IR-F01 — Installation &amp; Operation / تركيب وتشغيل</option>
+              <option value="MR">MR-F01 — Maintenance Report / تقرير صيانة</option>
+            </select></div>
           <div><label>Report No. (internal)</label><input id="reportNo" required></div>
         </div>
+        <label>Client account (who can see this report)</label><select id="clientUid" required></select>
 
         <fieldset>
           <legend>Report details / بيانات التقرير</legend>
           <div class="row">
             <div><label>Date / التاريخ</label><input id="date" type="date" required></div>
-            <div><label>Customer Name / إسم العميل</label><input id="customerName" dir="auto" required></div>
+            <div class="mr-only"><label>Maintenance Request Date / تاريخ طلب الصيانة</label><input id="requestDate" type="date"></div>
           </div>
+          <label>Customer Name / اسم العميل</label><input id="customerName" dir="auto" required>
           <div class="row">
-            <div><label>Type of Machine / نوع الماكينة</label><input id="machineType" dir="auto" list="machineTypes"></div>
-            <div><label>Serial No. / الرقم التسلسلي</label><input id="serialNo" dir="auto"></div>
+            <div><label><span class="ir-only">Type of Machine / نوع الماكينة</span><span class="mr-only">Incinerator Type / نوع الماكينه</span></label><input id="machineType" dir="auto" list="machineTypes"></div>
+            <div><label><span class="ir-only">Serial No. / الرقم التسلسلي</span><span class="mr-only">Incinerator S\N / الرقم التسلسلي للماكينه</span></label><input id="serialNo" dir="auto"></div>
           </div>
-          <label>Location / الموقع</label><input id="location" dir="auto">
+          <div class="ir-only"><label>Location / الموقع</label><input id="location" dir="auto"></div>
         </fieldset>
 
-        <fieldset>
+        <!-- ===== IR-F01 ===== -->
+        <fieldset class="ir-only">
           <legend>Page 1 — Installation &amp; Operation / التركيب والتشغيل</legend>
           <div class="radios">
             <label><input type="radio" name="installStatus" value="done"> Installation and operation been done / تم التركيب والتشغيل</label>
@@ -62,28 +69,75 @@
             <label><input type="radio" name="installStatus" value=""> Leave blank</label>
           </div>
           <label>If not installed / not operated, specify why / في حالة عدم التركيب أو التشغيل حدد السبب</label>
-          <textarea id="reason" dir="auto" rows="4"></textarea>
-          <div class="counter" id="reasonCount"></div>
+          <textarea id="reason" dir="auto" rows="4" data-block="IR"></textarea>
+          <div class="counter" data-count="reason"></div>
         </fieldset>
-
-        <fieldset>
+        <fieldset class="ir-only">
           <legend>Page 2 — Machine Receipt / تقرير إستلام ماكينة</legend>
           <label>Machine condition / حالة الماكينة</label>
-          <textarea id="machineCondition" dir="auto" rows="7"></textarea>
-          <div class="counter" id="conditionCount"></div>
+          <textarea id="machineCondition" dir="auto" rows="7" data-block="IR"></textarea>
+          <div class="counter" data-count="machineCondition"></div>
+        </fieldset>
+
+        <!-- ===== MR-F01 ===== -->
+        <fieldset class="mr-only">
+          <legend>Page 1 — Maintenance / الصيانة</legend>
+          <label>What kind of maintenance / ما نوع الصيانة</label>
+          <div class="radios">
+            <label><input type="radio" name="maintType" value="periodic"> Periodic Maintenance / صيانة دورية</label>
+            <label><input type="radio" name="maintType" value="emergency"> Emergency Maintenance / صيانة اضطرارية</label>
+            <label><input type="radio" name="maintType" value=""> Leave blank</label>
+          </div>
+          <label>Warranty / الضمان</label>
+          <div class="radios">
+            <label><input type="radio" name="warranty" value="in"> In warranty / داخل الضمان</label>
+            <label><input type="radio" name="warranty" value="out"> Out of warranty / خارج الضمان</label>
+            <label><input type="radio" name="warranty" value=""> Leave blank</label>
+          </div>
+          <label>What kind of faults / ما نوع الأعطال</label>
+          <textarea id="faults" dir="auto" rows="3" data-block="MR"></textarea>
+          <div class="counter" data-count="faults"></div>
+
+          <label>Spare parts needing change / القطع المطلوب تغيرها</label>
+          <table class="list items">
+            <thead><tr><th style="width:28px">S</th><th>Spare name / اسم القطعة</th><th style="width:80px">Qty</th><th style="width:120px">Unit price (SR)</th><th style="width:110px;text-align:right">Line total</th></tr></thead>
+            <tbody id="parts"></tbody>
+          </table>
+          <div class="row">
+            <div><label>The Initial Cost / SR — التكلفة المبدئية بالريال</label><input id="initialCost" inputmode="decimal" placeholder="Auto: total of spare parts"></div>
+            <div><label>&nbsp;</label><span class="muted" id="costHint"></span></div>
+          </div>
+        </fieldset>
+        <fieldset class="mr-only">
+          <legend>Page 2 — Service result &amp; notes / نتيجة الصيانة</legend>
+          <div class="row">
+            <div><label>Have service done? / هل تمت الصيانة</label>
+              <div class="radios"><label><input type="radio" name="serviceDone" value="yes"> Yes / نعم</label><label><input type="radio" name="serviceDone" value="no"> No / لا</label><label><input type="radio" name="serviceDone" value=""> Blank</label></div></div>
+            <div><label>Customer satisfaction / رضا العميل</label>
+              <div class="radios"><label><input type="radio" name="satisfaction" value="yes"> Yes / نعم</label><label><input type="radio" name="satisfaction" value="no"> No / لا</label><label><input type="radio" name="satisfaction" value=""> Blank</label></div></div>
+          </div>
+          <label>Customer notes / ملاحظات العميل</label>
+          <textarea id="customerNotes" dir="auto" rows="2" data-block="MR"></textarea>
+          <div class="counter" data-count="customerNotes"></div>
+          <label>If the answer is NO, describe the reason / في حالة الاجابة بلا الرجاء توضيح الاسباب</label>
+          <textarea id="noReason" dir="auto" rows="4" data-block="MR"></textarea>
+          <div class="counter" data-count="noReason"></div>
+          <label>Notes / ملاحظات</label>
+          <textarea id="notes" dir="auto" rows="4" data-block="MR"></textarea>
+          <div class="counter" data-count="notes"></div>
         </fieldset>
 
         <fieldset>
           <legend>Signatures / التوقيع</legend>
           <div class="row">
             <div>
-              <label>Person In charge / إسم المسؤول</label><input id="personInCharge" dir="auto">
+              <label><span class="ir-only">Person In charge / إسم المسؤول</span><span class="mr-only">Customer Name &amp; Sign / اسم وتوقيع العميل</span></label><input id="personInCharge" dir="auto">
               <label>Signature (draw below)</label>
               <canvas class="sigpad" id="sigPersonPad"></canvas>
               <div class="sigrow"><span class="muted">Sign with mouse or finger</span><button type="button" class="btn sm ghost" data-clear="person">Clear</button></div>
             </div>
             <div>
-              <label>Engineer / إسم المهندس</label><input id="engineer" dir="auto">
+              <label><span class="ir-only">Engineer / إسم المهندس</span><span class="mr-only">Eng. Name &amp; Sign / اسم وتوقيع المهندس</span></label><input id="engineer" dir="auto">
               <label>Signature (draw below)</label>
               <canvas class="sigpad" id="sigEngineerPad"></canvas>
               <div class="sigrow"><span class="muted">Sign with mouse or finger</span><button type="button" class="btn sm ghost" data-clear="engineer">Clear</button></div>
@@ -94,8 +148,8 @@
         <fieldset>
           <legend>Output</legend>
           <div class="radios">
-            <label><input type="checkbox" id="pageP1" checked> Page 1 — Installation &amp; Operation</label>
-            <label><input type="checkbox" id="pageP2" checked> Page 2 — Machine Receipt</label>
+            <label><input type="checkbox" id="pageP1" checked> Page 1 — <span id="p1name"></span></label>
+            <label><input type="checkbox" id="pageP2" checked> Page 2 — <span id="p2name"></span></label>
           </div>
           <label>Status</label>
           <select id="status">
@@ -125,14 +179,14 @@
         <label>Email (used to log in)</label><input id="cemail" type="email" required>
         <label>Temporary password (min. 6 characters)</label><input id="cpw" type="text" minlength="6" required>
         <div class="actions"><button class="btn" type="submit" id="cbtn">Create client</button></div>
-        <p class="muted">Give the client their email and temporary password. They can set their own password with “Forgot password?” on the login page.</p>
+        <p class="muted">Give the client their email and temporary password. They can set their own password with “Forgot password?” on the login page, or you can send them a reset email from the list.</p>
         <div id="cmsg" class="msg"></div>
       </form>
     </div>
     <div class="card">
       <h2>Clients</h2>
       <table class="list">
-        <thead><tr><th>Name</th><th>Email</th><th>Reports</th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Reports</th><th></th></tr></thead>
         <tbody id="clist"></tbody>
       </table>
     </div>
@@ -142,16 +196,24 @@
 
 <script type="module">
 import {
-  auth, db, requireRole, signOut, createClientAccount, esc,
+  auth, db, requireRole, signOut, createClientAccount, esc, sendPasswordResetEmail,
   doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, getDocs, serverTimestamp
 } from "./firebase-init.js";
-import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf, linesNeeded, LIMITS, fmtDate, fontsReady } from "./report-pdf.js";
+import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf, linesNeeded, LIMITS, fmtDate, fmtMoney,
+         fontsReady, REPORT_TYPES, typeOf, partsTotal } from "./report-pdf.js";
 
 const $ = id => document.getElementById(id);
-const FIELDS = ["reportNo", "clientUid", "date", "customerName", "machineType", "serialNo", "location", "reason", "machineCondition", "personInCharge", "engineer", "status"];
-let me, reports = [], clients = [], currentId = null;
+const COMMON = ["reportNo", "clientUid", "date", "customerName", "machineType", "serialNo", "personInCharge", "engineer", "status"];
+const TYPE_FIELDS = {
+  IR: { text: ["location", "reason", "machineCondition"], radios: ["installStatus"] },
+  MR: { text: ["requestDate", "faults", "initialCost", "customerNotes", "noReason", "notes"], radios: ["maintType", "warranty", "serviceDone", "satisfaction"] }
+};
+let me, reports = [], clients = [], currentId = null, costManual = false;
 
 const msg = (box, t, cls = "ok") => { $(box).textContent = t; $(box).className = `msg show ${cls}`; if (cls === "ok") setTimeout(() => $(box).className = "msg", 4000); };
+const radio = name => document.querySelector(`input[name="${name}"]:checked`)?.value || "";
+const setRadio = (name, v) => document.querySelectorAll(`input[name="${name}"]`).forEach(x => x.checked = x.value === (v ?? ""));
+const curType = () => $("reportType").value;
 
 // ---------- Tabs
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
@@ -208,30 +270,78 @@ class SigPad {
 const pads = { person: new SigPad($("sigPersonPad")), engineer: new SigPad($("sigEngineerPad")) };
 document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => pads[b.dataset.clear].clear());
 
-// ---------- Line counters (the paper form has fixed ruled lines)
-function updateCounters() {
-  for (const [field, box, label] of [["reason", "reasonCount", "lines on page 1"], ["machineCondition", "conditionCount", "lines on page 2"]]) {
-    const n = $(field).value.trim() ? linesNeeded(field, $(field).value) : 0, max = LIMITS[field];
-    $(box).textContent = n > max ? `${n} / ${max} ${label} — too long, the extra text will be cut off in the PDF` : `${n} / ${max} ${label}`;
-    $(box).classList.toggle("over", n > max);
-  }
+// ---------- Report type switch
+function applyType() {
+  const t = curType(), T = REPORT_TYPES[t];
+  document.querySelectorAll(".ir-only").forEach(e => e.classList.toggle("hidden", t !== "IR"));
+  document.querySelectorAll(".mr-only").forEach(e => e.classList.toggle("hidden", t !== "MR"));
+  $("formSub").textContent = `${T.code}, R1 — ${T.title} / ${T.titleAr}`;
+  $("p1name").textContent = T.pageNames[0]; $("p2name").textContent = T.pageNames[1];
+  if (!currentId) $("reportNo").value = nextReportNo(t);
+  pads.person.resize(); pads.engineer.resize();
+  updateCounters();
 }
-$("reason").addEventListener("input", updateCounters);
-$("machineCondition").addEventListener("input", updateCounters);
+$("reportType").addEventListener("change", applyType);
+
+// ---------- Line counters (the paper forms have fixed ruled lines)
+function updateCounters() {
+  const t = curType();
+  document.querySelectorAll("[data-count]").forEach(box => {
+    const field = box.dataset.count, ta = $(field);
+    if (ta.dataset.block !== t) return;
+    const n = ta.value.trim() ? linesNeeded(t, field, ta.value) : 0, max = LIMITS[t][field];
+    box.textContent = n > max ? `${n} / ${max} lines on the form — too long, the extra text will be cut off in the PDF` : `${n} / ${max} lines on the form`;
+    box.classList.toggle("over", n > max);
+  });
+}
+document.querySelectorAll("textarea[data-block]").forEach(ta => ta.addEventListener("input", updateCounters));
 fontsReady().then(updateCounters);
 
+// ---------- Spare parts (MR-F01 has 4 rows)
+function renderParts(parts = []) {
+  $("parts").innerHTML = [0, 1, 2, 3].map(i => {
+    const p = parts[i] || {};
+    return `<tr><td>${i + 1}</td>
+      <td><input class="p-name" dir="auto" value="${esc(p.name)}"></td>
+      <td><input class="p-qty" inputmode="decimal" value="${esc(p.qty)}"></td>
+      <td><input class="p-price" inputmode="decimal" value="${esc(p.price)}"></td>
+      <td class="p-total" style="text-align:right"></td></tr>`;
+  }).join("");
+  updateParts();
+}
+function readParts() {
+  return [...$("parts").querySelectorAll("tr")].map(tr => ({
+    name: tr.querySelector(".p-name").value.trim(), qty: tr.querySelector(".p-qty").value.trim(), price: tr.querySelector(".p-price").value.trim()
+  }));
+}
+function updateParts() {
+  const parts = readParts();
+  [...$("parts").querySelectorAll("tr")].forEach((tr, i) => {
+    const t = partsTotal([parts[i]]);
+    tr.querySelector(".p-total").textContent = parts[i].price ? fmtMoney(t) : "";
+  });
+  const total = partsTotal(parts);
+  if (!costManual) $("initialCost").value = total ? total.toFixed(2) : "";
+  $("costHint").textContent = total ? `Spare parts total: SR ${fmtMoney(total)}${costManual ? " (initial cost edited by hand)" : ""}` : "";
+}
+$("parts").addEventListener("input", updateParts);
+$("initialCost").addEventListener("input", () => { costManual = $("initialCost").value.trim() !== ""; updateParts(); });
+
 // ---------- Form <-> data
-function nextReportNo() {
-  const y = new Date().getFullYear(), re = new RegExp(`^IR-${y}-(\\d+)$`);
+function nextReportNo(t = curType()) {
+  const y = new Date().getFullYear(), re = new RegExp(`^${t}-${y}-(\\d+)$`);
   const nums = reports.map(r => (String(r.reportNo).match(re) || [])[1]).filter(Boolean).map(Number);
-  return `IR-${y}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4, "0")}`;
+  return `${t}-${y}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4, "0")}`;
 }
 
 function formData() {
-  const d = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
+  const t = curType(), F = TYPE_FIELDS[t];
+  const d = { reportType: t };
+  for (const f of [...COMMON, ...F.text]) d[f] = $(f).value.trim();
+  for (const r of F.radios) d[r] = radio(r);
+  if (t === "MR") d.parts = readParts();
   const c = clients.find(x => x.id === d.clientUid);
   d.clientName = c?.name || ""; d.clientEmail = c?.email || "";
-  d.installStatus = document.querySelector('input[name="installStatus"]:checked')?.value || "";
   d.sigPerson = pads.person.value; d.sigEngineer = pads.engineer.value;
   d.pages = { p1: $("pageP1").checked, p2: $("pageP2").checked };
   return d;
@@ -239,15 +349,18 @@ function formData() {
 
 function fillForm(r) {
   currentId = r?.id || null;
+  const t = r ? typeOf(r) : curType();
+  $("reportType").value = t; $("reportType").disabled = !!r;   // type is fixed once saved
   $("formTitle").textContent = r ? `Edit ${r.reportNo}` : "New report";
-  FIELDS.forEach(f => $(f).value = r?.[f] ?? "");
-  if (!r) { $("reportNo").value = nextReportNo(); $("date").value = new Date().toISOString().slice(0, 10); $("status").value = "draft"; }
-  const st = r?.installStatus ?? "";
-  document.querySelectorAll('input[name="installStatus"]').forEach(x => x.checked = x.value === st);
+  for (const f of [...COMMON, ...TYPE_FIELDS.IR.text, ...TYPE_FIELDS.MR.text]) $(f).value = r?.[f] ?? "";
+  for (const n of [...TYPE_FIELDS.IR.radios, ...TYPE_FIELDS.MR.radios]) setRadio(n, r?.[n] ?? "");
+  if (!r) { $("date").value = new Date().toISOString().slice(0, 10); $("status").value = "draft"; }
+  costManual = !!(r && r.initialCost !== "" && r.initialCost != null && Math.abs(Number(r.initialCost) - partsTotal(r.parts)) > 0.001);
+  renderParts(r?.parts || []);
   pads.person.show(r?.sigPerson || ""); pads.engineer.show(r?.sigEngineer || "");
   $("pageP1").checked = r?.pages?.p1 !== false; $("pageP2").checked = r?.pages?.p2 !== false;
   $("delBtn").disabled = !r;
-  updateCounters(); renderReports();
+  applyType(); renderReports();
 }
 
 // Pre-fill the customer name from the chosen client account
@@ -259,10 +372,10 @@ $("clientUid").addEventListener("change", () => {
 // ---------- Lists
 function renderReports() {
   const q = $("rsearch").value.toLowerCase();
-  const list = reports.filter(r => [r.reportNo, r.customerName, r.clientName, r.machineType, r.serialNo, r.date].join(" ").toLowerCase().includes(q));
+  const list = reports.filter(r => [r.reportNo, r.customerName, r.clientName, r.machineType, r.serialNo, r.date, REPORT_TYPES[typeOf(r)].title].join(" ").toLowerCase().includes(q));
   $("rlist").innerHTML = list.length ? list.map(r => `
     <tr class="click ${r.id === currentId ? "sel" : ""}" data-id="${r.id}">
-      <td><b>${esc(r.reportNo)}</b> · ${esc(fmtDate(r.date))}<br><span class="muted" dir="auto">${esc(r.customerName)}${r.serialNo ? " · S/N " + esc(r.serialNo) : ""}</span></td>
+      <td><b>${esc(r.reportNo)}</b> · ${esc(fmtDate(r.date))}<br><span class="muted" dir="auto">${esc(REPORT_TYPES[typeOf(r)].title)} · ${esc(r.customerName)}${r.serialNo ? " · S/N " + esc(r.serialNo) : ""}</span></td>
       <td style="text-align:right"><span class="badge ${esc(r.status)}">${esc(r.status)}</span></td>
     </tr>`).join("") : `<tr><td class="empty">No reports yet. Click “+ New”.</td></tr>`;
 }
@@ -273,11 +386,19 @@ function renderClients() {
   $("clientUid").innerHTML = `<option value="">— select client —</option>` +
     clients.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.email)})</option>`).join("");
   $("clist").innerHTML = clients.length ? clients.map(c => `
-    <tr><td dir="auto">${esc(c.name)}</td><td>${esc(c.email)}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td></tr>`).join("")
-    : `<tr><td colspan="3" class="empty">No clients yet.</td></tr>`;
+    <tr><td dir="auto">${esc(c.name)}</td><td>${esc(c.email)}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td>
+      <td style="text-align:right"><button class="btn sm ghost" data-reset="${esc(c.email)}">Send password reset</button></td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">No clients yet.</td></tr>`;
   const types = [...new Set(reports.map(r => r.machineType).filter(Boolean))];
   $("machineTypes").innerHTML = types.map(t => `<option value="${esc(t)}">`).join("");
 }
+$("clist").addEventListener("click", async e => {
+  const b = e.target.closest("button[data-reset]"); if (!b) return;
+  b.disabled = true;
+  try { await sendPasswordResetEmail(auth, b.dataset.reset); msg("cmsg", `Password reset email sent to ${b.dataset.reset}.`); }
+  catch (err) { msg("cmsg", err.message, "err"); }
+  finally { b.disabled = false; }
+});
 
 async function loadAll() {
   const [rs, cs] = await Promise.all([
@@ -302,7 +423,7 @@ $("rform").addEventListener("submit", async e => {
   $("saveBtn").disabled = true;
   try {
     d.updatedAt = serverTimestamp(); d.updatedBy = me.email;
-    if (currentId) await updateDoc(doc(db, "reports", currentId), d);
+    if (currentId) await setDoc(doc(db, "reports", currentId), { ...d, createdAt: reports.find(r => r.id === currentId)?.createdAt ?? null, createdBy: reports.find(r => r.id === currentId)?.createdBy ?? me.email });
     else { d.createdAt = serverTimestamp(); d.createdBy = me.email; currentId = (await addDoc(collection(db, "reports"), d)).id; }
     await loadAll();
     fillForm(reports.find(r => r.id === currentId));
@@ -341,6 +462,8 @@ $("cform").addEventListener("submit", async e => {
 
 $("logout").onclick = () => signOut(auth).then(() => location.replace("login.html"));
 
+renderParts([]);
+applyType();
 requireRole("admin", async (user) => {
   me = user;
   $("who").textContent = user.email;

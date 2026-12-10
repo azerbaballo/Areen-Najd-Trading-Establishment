@@ -9,7 +9,9 @@
 <body>
 <div class="login-box">
   <div class="logo"><b>Areen Najd</b><span class="muted">Client Report Portal</span></div>
-  <div class="card">
+
+  <!-- Sign in -->
+  <div class="card" id="signinCard">
     <h2>Sign in</h2>
     <form id="f">
       <label for="email">Email</label>
@@ -21,45 +23,83 @@
     <p style="margin:14px 0 0;text-align:center"><a href="#" id="forgot">Forgot password?</a></p>
     <div id="msg" class="msg"></div>
   </div>
+
+  <!-- Forgot password -->
+  <div class="card hidden" id="forgotCard">
+    <h2>Reset your password</h2>
+    <p class="muted" style="margin-top:-4px">Enter the email you use to sign in. We'll email you a secure link to set a new password. The link can be used once and expires after 1 hour.</p>
+    <form id="ff">
+      <label for="femail">Email</label>
+      <input id="femail" type="email" autocomplete="username" required>
+      <div class="actions"><button class="btn" id="fgo" type="submit" style="width:100%;justify-content:center">Send reset link</button></div>
+    </form>
+    <div id="fmsg" class="msg"></div>
+    <p style="margin:14px 0 0;text-align:center"><a href="#" id="back">← Back to sign in</a></p>
+  </div>
+
   <p class="muted" style="text-align:center"><a href="index.html">← Back to website</a></p>
 </div>
 
 <script type="module">
-import { auth, getRole, signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged } from "./firebase-init.js";
+import { auth, getRole, signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged, esc } from "./firebase-init.js";
 
 const $ = id => document.getElementById(id);
-const show = (t, cls = "err") => { $("msg").textContent = t; $("msg").className = `msg show ${cls}`; };
+const show = (box, t, cls = "err") => { $(box).innerHTML = t; $(box).className = `msg show ${cls}`; };
 
 if (new URLSearchParams(location.search).get("e") === "noprofile")
-  show("Your account has no access profile yet. Please contact the administrator.");
+  show("msg", "Your account has no access profile yet. Please contact the administrator.");
 
 async function routeUser(user) {
   const p = await getRole(user.uid).catch(() => null);
   if (p?.role === "admin") location.replace("admin.html");
   else if (p?.role === "client") location.replace("portal.html");
-  else show("Your account has no access profile yet. Please contact the administrator.");
+  else show("msg", "Your account has no access profile yet. Please contact the administrator.");
 }
-
 onAuthStateChanged(auth, u => { if (u) routeUser(u); });
 
 $("f").addEventListener("submit", async e => {
   e.preventDefault();
-  $("go").disabled = true; show("Signing in…", "ok");
+  $("go").disabled = true; show("msg", "Signing in…", "ok");
   try {
     await signInWithEmailAndPassword(auth, $("email").value.trim(), $("pw").value);
   } catch (err) {
-    show(err.code === "auth/invalid-credential" || err.code === "auth/wrong-password" || err.code === "auth/user-not-found"
-      ? "Incorrect email or password." : err.code === "auth/too-many-requests"
-      ? "Too many attempts. Please wait a few minutes and try again." : err.message);
+    show("msg", ["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found", "auth/invalid-email"].includes(err.code)
+      ? 'Incorrect email or password. <a href="#" data-forgot>Forgot password?</a>'
+      : err.code === "auth/too-many-requests" ? "Too many attempts. Please wait a few minutes, or reset your password." : esc(err.message));
   } finally { $("go").disabled = false; }
 });
 
-$("forgot").addEventListener("click", async e => {
+function openForgot(e) {
+  e?.preventDefault();
+  $("femail").value = $("email").value.trim();
+  $("signinCard").classList.add("hidden"); $("forgotCard").classList.remove("hidden");
+  $("fmsg").className = "msg"; $("femail").focus();
+}
+$("forgot").addEventListener("click", openForgot);
+$("msg").addEventListener("click", e => { if (e.target.matches("[data-forgot]")) openForgot(e); });
+$("back").addEventListener("click", e => {
   e.preventDefault();
-  const email = $("email").value.trim();
-  if (!email) return show("Type your email above first, then click “Forgot password?”.");
-  try { await sendPasswordResetEmail(auth, email); show("If that email has an account, a reset link has been sent.", "ok"); }
-  catch (err) { show(err.message); }
+  $("forgotCard").classList.add("hidden"); $("signinCard").classList.remove("hidden");
+});
+
+let cooldown = 0;
+$("ff").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (Date.now() < cooldown) return;
+  const email = $("femail").value.trim().toLowerCase();
+  $("fgo").disabled = true;
+  try {
+    auth.languageCode = "en";
+    await sendPasswordResetEmail(auth, email);
+    show("fmsg", `If <b>${esc(email)}</b> has an account, a reset link is on its way. Check your inbox and the <b>spam / junk</b> folder. The email comes from <i>noreply@ante-ede03.firebaseapp.com</i>.`, "ok");
+    cooldown = Date.now() + 60000;
+    let s = 60; const t = setInterval(() => { $("fgo").textContent = --s > 0 ? `Send again in ${s}s` : "Send reset link"; if (s <= 0) { clearInterval(t); $("fgo").disabled = false; } }, 1000);
+    return;
+  } catch (err) {
+    show("fmsg", err.code === "auth/invalid-email" ? "Please enter a valid email address."
+      : err.code === "auth/too-many-requests" ? "Too many requests. Please try again later." : esc(err.message));
+  }
+  $("fgo").disabled = false;
 });
 </script>
 </body>

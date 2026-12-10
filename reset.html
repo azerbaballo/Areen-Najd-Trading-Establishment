@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reset Password — Areen Najd</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="portal.css">
+</head>
+<body>
+<div class="login-box">
+  <div class="logo"><b>Areen Najd</b><span class="muted">Client Report Portal</span></div>
+  <div class="card">
+    <h2 id="title">Set a new password</h2>
+    <p class="muted" id="intro">Checking your reset link…</p>
+
+    <form id="f" class="hidden" autocomplete="off">
+      <input type="email" id="acct" autocomplete="username" class="hidden" readonly>
+      <label for="pw1">New password</label>
+      <input id="pw1" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="pw2">Confirm new password</label>
+      <input id="pw2" type="password" autocomplete="new-password" minlength="8" required>
+      <p class="muted" style="margin:8px 0 0">At least 8 characters. Use letters and numbers.</p>
+      <label style="display:flex;gap:6px;align-items:center;font-weight:400;color:var(--text)"><input type="checkbox" id="show" style="width:auto"> Show passwords</label>
+      <div class="actions"><button class="btn" id="go" type="submit" style="width:100%;justify-content:center">Save new password</button></div>
+    </form>
+
+    <div id="msg" class="msg"></div>
+    <p id="toLogin" class="hidden" style="margin:14px 0 0;text-align:center"><a class="btn" href="login.html" style="width:100%;justify-content:center">Go to sign in</a></p>
+  </div>
+  <p class="muted" style="text-align:center"><a href="login.html">← Back to sign in</a></p>
+</div>
+
+<script type="module">
+import { auth, verifyPasswordResetCode, confirmPasswordReset, applyActionCode, checkActionCode, esc } from "./firebase-init.js";
+
+const $ = id => document.getElementById(id);
+const show = (t, cls = "err") => { $("msg").innerHTML = t; $("msg").className = `msg show ${cls}`; };
+const p = new URLSearchParams(location.search);
+const mode = p.get("mode"), code = p.get("oobCode");
+
+const friendly = err => ({
+  "auth/expired-action-code": "This link has expired. Please request a new one from the sign-in page.",
+  "auth/invalid-action-code": "This link is invalid or has already been used. Please request a new one from the sign-in page.",
+  "auth/user-disabled": "This account has been disabled. Please contact Areen Najd.",
+  "auth/user-not-found": "No account was found for this link.",
+  "auth/weak-password": "That password is too weak. Please choose a longer one."
+}[err.code] || err.message);
+
+async function start() {
+  if (!code) { $("intro").textContent = ""; show('This page opens from the link in a password reset email. <a href="login.html">Request a reset link</a>.'); return; }
+
+  if (mode === "resetPassword") {
+    try {
+      const email = await verifyPasswordResetCode(auth, code);
+      $("intro").innerHTML = `Choose a new password for <b>${esc(email)}</b>.`;
+      $("acct").value = email;
+      $("f").classList.remove("hidden");
+      $("pw1").focus();
+    } catch (err) { $("intro").textContent = ""; show(friendly(err)); $("toLogin").classList.remove("hidden"); }
+    return;
+  }
+  if (mode === "verifyEmail") {
+    $("title").textContent = "Email verification";
+    try { await applyActionCode(auth, code); $("intro").textContent = ""; show("Your email address has been verified.", "ok"); }
+    catch (err) { $("intro").textContent = ""; show(friendly(err)); }
+    $("toLogin").classList.remove("hidden"); return;
+  }
+  if (mode === "recoverEmail") {
+    $("title").textContent = "Restore email address";
+    try {
+      const info = await checkActionCode(auth, code);
+      await applyActionCode(auth, code);
+      $("intro").textContent = "";
+      show(`Your sign-in email has been changed back to <b>${esc(info.data.email)}</b>. If you did not request the change, reset your password now from the sign-in page.`, "ok");
+    } catch (err) { $("intro").textContent = ""; show(friendly(err)); }
+    $("toLogin").classList.remove("hidden"); return;
+  }
+  $("intro").textContent = ""; show("Unknown link type.");
+}
+
+$("show").addEventListener("change", e => { $("pw1").type = $("pw2").type = e.target.checked ? "text" : "password"; });
+
+$("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  const a = $("pw1").value, b = $("pw2").value;
+  if (a.length < 8) return show("The password must be at least 8 characters.");
+  if (a !== b) return show("The two passwords do not match.");
+  $("go").disabled = true;
+  try {
+    await confirmPasswordReset(auth, code, a);
+    $("f").classList.add("hidden");
+    $("intro").textContent = "";
+    show("Your password has been changed. You can now sign in with your new password.", "ok");
+    $("toLogin").classList.remove("hidden");
+  } catch (err) { show(friendly(err)); }
+  finally { $("go").disabled = false; }
+});
+
+start();
+</script>
+</body>
+</html>
