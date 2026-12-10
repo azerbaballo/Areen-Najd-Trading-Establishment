@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Client Login — Areen Najd</title>
+<link rel="stylesheet" href="portal.css">
+</head>
+<body>
+<div class="login-box">
+  <div class="logo"><b>Areen Najd</b><span class="muted">Client Report Portal</span></div>
+  <div class="card">
+    <h2>Sign in</h2>
+    <form id="f">
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="username" required>
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <div class="actions"><button class="btn" id="go" type="submit" style="width:100%;justify-content:center">Sign in</button></div>
+    </form>
+    <p style="margin:14px 0 0;text-align:center"><a href="#" id="forgot">Forgot password?</a></p>
+    <div id="msg" class="msg"></div>
+  </div>
+  <p class="muted" style="text-align:center"><a href="index.html">← Back to website</a></p>
+</div>
+
+<script type="module">
+import { auth, getRole, signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged } from "./firebase-init.js";
+
+const $ = id => document.getElementById(id);
+const show = (t, cls = "err") => { $("msg").textContent = t; $("msg").className = `msg show ${cls}`; };
+
+if (new URLSearchParams(location.search).get("e") === "noprofile")
+  show("Your account has no access profile yet. Please contact the administrator.");
+
+async function routeUser(user) {
+  const p = await getRole(user.uid).catch(() => null);
+  if (p?.role === "admin") location.replace("admin.html");
+  else if (p?.role === "client") location.replace("portal.html");
+  else show("Your account has no access profile yet. Please contact the administrator.");
+}
+
+onAuthStateChanged(auth, u => { if (u) routeUser(u); });
+
+$("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("go").disabled = true; show("Signing in…", "ok");
+  try {
+    await signInWithEmailAndPassword(auth, $("email").value.trim(), $("pw").value);
+  } catch (err) {
+    show(err.code === "auth/invalid-credential" || err.code === "auth/wrong-password" || err.code === "auth/user-not-found"
+      ? "Incorrect email or password." : err.code === "auth/too-many-requests"
+      ? "Too many attempts. Please wait a few minutes and try again." : err.message);
+  } finally { $("go").disabled = false; }
+});
+
+$("forgot").addEventListener("click", async e => {
+  e.preventDefault();
+  const email = $("email").value.trim();
+  if (!email) return show("Type your email above first, then click “Forgot password?”.");
+  try { await sendPasswordResetEmail(auth, email); show("If that email has an account, a reset link has been sent.", "ok"); }
+  catch (err) { show(err.message); }
+});
+</script>
+</body>
+</html>

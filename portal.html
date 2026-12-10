@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Reports — Areen Najd</title>
+<link rel="stylesheet" href="portal.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">Areen Najd — Client Portal</div>
+  <span class="who" id="who"></span>
+  <button class="btn sm" id="logout">Sign out</button>
+</div>
+<div class="wrap">
+  <div class="card">
+    <h2>My Reports</h2>
+    <input id="search" placeholder="Search by report no., title or date…" style="max-width:360px;margin-bottom:12px">
+    <table class="list">
+      <thead><tr><th>Report No.</th><th>Title</th><th>Date</th><th>Location</th><th style="text-align:right">PDF</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<script type="module">
+import { auth, db, requireRole, signOut, collection, query, where, getDocs, esc } from "./firebase-init.js";
+import { COMPANY } from "./firebase-config.js";
+import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf } from "./report-pdf.js";
+
+const $ = id => document.getElementById(id);
+let reports = [];
+
+function render() {
+  const q = $("search").value.toLowerCase();
+  const list = reports.filter(r => [r.reportNo, r.title, r.date, r.location].join(" ").toLowerCase().includes(q));
+  $("rows").innerHTML = list.length ? list.map(r => `
+    <tr>
+      <td><b>${esc(r.reportNo)}</b></td><td>${esc(r.title)}</td><td>${esc(r.date)}</td><td>${esc(r.location)}</td>
+      <td style="text-align:right;white-space:nowrap">
+        <button class="btn sm ghost" data-a="view" data-id="${r.id}">View</button>
+        <button class="btn sm ghost" data-a="print" data-id="${r.id}">Print</button>
+        <button class="btn sm" data-a="dl" data-id="${r.id}">Download</button>
+      </td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No reports available yet.</td></tr>`;
+}
+
+$("rows").addEventListener("click", e => {
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const r = reports.find(x => x.id === b.dataset.id); if (!r) return;
+  const pdf = buildReportPdf(r, COMPANY);
+  if (b.dataset.a === "view") viewPdf(pdf);
+  else if (b.dataset.a === "print") printPdf(pdf);
+  else downloadPdf(pdf, pdfFileName(r));
+});
+$("search").addEventListener("input", render);
+$("logout").onclick = () => signOut(auth).then(() => location.replace("login.html"));
+
+requireRole("client", async (user, profile) => {
+  $("who").textContent = profile.name ? `${profile.name} (${user.email})` : user.email;
+  try {
+    const snap = await getDocs(query(collection(db, "reports"),
+      where("clientUid", "==", user.uid), where("status", "==", "published")));
+    reports = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    render();
+  } catch (err) {
+    $("rows").innerHTML = `<tr><td colspan="5" class="empty">Could not load reports: ${esc(err.message)}</td></tr>`;
+  }
+});
+</script>
+</body>
+</html>

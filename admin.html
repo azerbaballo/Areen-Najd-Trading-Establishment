@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin — Report Manager</title>
+<link rel="stylesheet" href="portal.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">Areen Najd — Admin</div>
+  <span class="who" id="who"></span>
+  <button class="btn sm" id="logout">Sign out</button>
+</div>
+
+<div class="wrap">
+  <div class="tabs">
+    <button class="on" data-tab="reports">Reports</button>
+    <button data-tab="clients">Clients</button>
+  </div>
+
+  <!-- ================= REPORTS ================= -->
+  <section id="tab-reports" class="grid2">
+    <div class="card">
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px">
+        <h2 style="margin:0;margin-right:auto">All reports</h2>
+        <button class="btn sm" id="newBtn">+ New</button>
+      </div>
+      <input id="rsearch" placeholder="Search…" style="margin-bottom:8px">
+      <table class="list"><tbody id="rlist"><tr><td class="empty">Loading…</td></tr></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2 id="formTitle">New report</h2>
+      <form id="rform" autocomplete="off">
+        <div class="row">
+          <div><label>Report No.</label><input id="reportNo" required></div>
+          <div><label>Date</label><input id="date" type="date" required></div>
+        </div>
+        <label>Title</label><input id="title" placeholder="e.g. CCTV Installation Report" required>
+        <div class="row">
+          <div><label>Client</label><select id="clientUid" required></select></div>
+          <div><label>Technician</label><input id="technician"></div>
+        </div>
+        <label>Location / Site</label><input id="location">
+
+        <label>Work items</label>
+        <table class="list items">
+          <thead><tr><th>Description</th><th style="width:70px">Qty</th><th style="width:80px">Unit</th><th style="width:120px">Status</th><th style="width:34px"></th></tr></thead>
+          <tbody id="items"></tbody>
+        </table>
+        <button type="button" class="btn sm ghost" id="addItem" style="margin-top:6px">+ Add item</button>
+
+        <label>Findings / Observations</label><textarea id="findings"></textarea>
+        <label>Recommendations</label><textarea id="recommendations"></textarea>
+
+        <label>Status</label>
+        <select id="status">
+          <option value="draft">Draft — only admin can see</option>
+          <option value="published">Published — client can see &amp; download</option>
+        </select>
+
+        <div class="actions">
+          <button class="btn ok" type="submit" id="saveBtn">Save</button>
+          <button class="btn ghost" type="button" id="previewBtn">Preview PDF</button>
+          <button class="btn ghost" type="button" id="printBtn">Print</button>
+          <button class="btn ghost" type="button" id="dlBtn">Download PDF</button>
+          <button class="btn danger" type="button" id="delBtn" style="margin-left:auto">Delete</button>
+        </div>
+        <div id="rmsg" class="msg"></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ================= CLIENTS ================= -->
+  <section id="tab-clients" class="grid2 hidden">
+    <div class="card">
+      <h2>Add client account</h2>
+      <form id="cform" autocomplete="off">
+        <label>Client / Company name</label><input id="cname" required>
+        <label>Email (used to log in)</label><input id="cemail" type="email" required>
+        <label>Temporary password (min. 6 characters)</label><input id="cpw" type="text" minlength="6" required>
+        <div class="actions"><button class="btn" type="submit" id="cbtn">Create client</button></div>
+        <p class="muted">Give the client their email and temporary password. They can change it with “Forgot password?” on the login page.</p>
+        <div id="cmsg" class="msg"></div>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Clients</h2>
+      <table class="list">
+        <thead><tr><th>Name</th><th>Email</th><th>Reports</th></tr></thead>
+        <tbody id="clist"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script type="module">
+import {
+  auth, db, requireRole, signOut, createClientAccount, esc,
+  doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, getDocs, serverTimestamp
+} from "./firebase-init.js";
+import { COMPANY } from "./firebase-config.js";
+import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf } from "./report-pdf.js";
+
+const $ = id => document.getElementById(id);
+const FIELDS = ["reportNo", "date", "title", "clientUid", "technician", "location", "findings", "recommendations", "status"];
+let me, reports = [], clients = [], currentId = null;
+
+const msg = (box, t, cls = "ok") => { $(box).textContent = t; $(box).className = `msg show ${cls}`; if (cls === "ok") setTimeout(() => $(box).className = "msg", 3500); };
+
+// ---------- Tabs
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  $("tab-reports").classList.toggle("hidden", b.dataset.tab !== "reports");
+  $("tab-clients").classList.toggle("hidden", b.dataset.tab !== "clients");
+});
+
+// ---------- Work-item rows
+const STATUSES = ["Completed", "Installed", "Repaired", "Configured", "Pending", "Replaced", "Not working"];
+function addItemRow(it = {}) {
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td><input class="i-desc" value="${esc(it.desc)}"></td>
+    <td><input class="i-qty" value="${esc(it.qty)}"></td>
+    <td><input class="i-unit" value="${esc(it.unit ?? "pcs")}"></td>
+    <td><input class="i-status" list="statuses" value="${esc(it.status ?? "Completed")}"></td>
+    <td><button type="button" class="btn sm danger" title="Remove">×</button></td>`;
+  tr.querySelector("button").onclick = () => tr.remove();
+  $("items").appendChild(tr);
+}
+document.body.insertAdjacentHTML("beforeend", `<datalist id="statuses">${STATUSES.map(s => `<option value="${s}">`).join("")}</datalist>`);
+$("addItem").onclick = () => addItemRow();
+
+function readItems() {
+  return [...$("items").querySelectorAll("tr")].map(tr => ({
+    desc: tr.querySelector(".i-desc").value.trim(),
+    qty: tr.querySelector(".i-qty").value.trim(),
+    unit: tr.querySelector(".i-unit").value.trim(),
+    status: tr.querySelector(".i-status").value.trim()
+  })).filter(i => i.desc);
+}
+
+// ---------- Form <-> data
+function nextReportNo() {
+  const y = new Date().getFullYear();
+  const nums = reports.map(r => (String(r.reportNo).match(new RegExp(`^RPT-${y}-(\\d+)$`)) || [])[1]).filter(Boolean).map(Number);
+  return `RPT-${y}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(4, "0")}`;
+}
+
+function formData() {
+  const d = Object.fromEntries(FIELDS.map(f => [f, $(f).value.trim()]));
+  const c = clients.find(x => x.id === d.clientUid);
+  d.clientName = c?.name || "";
+  d.clientEmail = c?.email || "";
+  d.items = readItems();
+  return d;
+}
+
+function fillForm(r) {
+  currentId = r?.id || null;
+  $("formTitle").textContent = r ? `Edit ${r.reportNo}` : "New report";
+  FIELDS.forEach(f => $(f).value = r?.[f] ?? "");
+  if (!r) { $("reportNo").value = nextReportNo(); $("date").value = new Date().toISOString().slice(0, 10); $("status").value = "draft"; }
+  $("items").innerHTML = "";
+  (r?.items?.length ? r.items : [{}]).forEach(addItemRow);
+  $("delBtn").disabled = !r;
+  renderReports();
+}
+
+// ---------- Lists
+function renderReports() {
+  const q = $("rsearch").value.toLowerCase();
+  const list = reports.filter(r => [r.reportNo, r.title, r.clientName, r.date].join(" ").toLowerCase().includes(q));
+  $("rlist").innerHTML = list.length ? list.map(r => `
+    <tr class="click ${r.id === currentId ? "sel" : ""}" data-id="${r.id}">
+      <td><b>${esc(r.reportNo)}</b><br><span class="muted">${esc(r.clientName)} · ${esc(r.date)}</span></td>
+      <td style="text-align:right"><span class="badge ${esc(r.status)}">${esc(r.status)}</span></td>
+    </tr>`).join("") : `<tr><td class="empty">No reports yet. Click “+ New”.</td></tr>`;
+}
+$("rlist").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) fillForm(reports.find(r => r.id === tr.dataset.id)); };
+$("rsearch").oninput = renderReports;
+
+function renderClients() {
+  $("clientUid").innerHTML = `<option value="">— select client —</option>` +
+    clients.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.email)})</option>`).join("");
+  $("clist").innerHTML = clients.length ? clients.map(c => `
+    <tr><td>${esc(c.name)}</td><td>${esc(c.email)}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td></tr>`).join("")
+    : `<tr><td colspan="3" class="empty">No clients yet.</td></tr>`;
+}
+
+async function loadAll() {
+  const [rs, cs] = await Promise.all([
+    getDocs(collection(db, "reports")),
+    getDocs(query(collection(db, "users"), where("role", "==", "client")))
+  ]);
+  reports = rs.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.reportNo).localeCompare(String(a.reportNo)));
+  clients = cs.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const keep = $("clientUid").value;
+  renderClients(); $("clientUid").value = keep;
+  renderReports();
+}
+
+// ---------- Report actions
+$("newBtn").onclick = () => fillForm(null);
+
+$("rform").addEventListener("submit", async e => {
+  e.preventDefault();
+  const d = formData();
+  if (reports.some(r => r.reportNo === d.reportNo && r.id !== currentId)) return msg("rmsg", "That report number is already used.", "err");
+  $("saveBtn").disabled = true;
+  try {
+    d.updatedAt = serverTimestamp(); d.updatedBy = me.email;
+    if (currentId) await updateDoc(doc(db, "reports", currentId), d);
+    else { d.createdAt = serverTimestamp(); d.createdBy = me.email; currentId = (await addDoc(collection(db, "reports"), d)).id; }
+    await loadAll();
+    fillForm(reports.find(r => r.id === currentId));
+    msg("rmsg", d.status === "published" ? "Saved and published — the client can now see this report." : "Saved as draft.");
+  } catch (err) { msg("rmsg", err.message, "err"); }
+  finally { $("saveBtn").disabled = false; }
+});
+
+const pdfFromForm = () => { const d = formData(); return [buildReportPdf(d, COMPANY), d]; };
+$("previewBtn").onclick = () => viewPdf(pdfFromForm()[0]);
+$("printBtn").onclick = () => printPdf(pdfFromForm()[0]);
+$("dlBtn").onclick = () => { const [p, d] = pdfFromForm(); downloadPdf(p, pdfFileName(d)); };
+
+$("delBtn").onclick = async () => {
+  if (!currentId || !confirm(`Delete report ${$("reportNo").value}? This cannot be undone.`)) return;
+  try { await deleteDoc(doc(db, "reports", currentId)); await loadAll(); fillForm(null); msg("rmsg", "Report deleted."); }
+  catch (err) { msg("rmsg", err.message, "err"); }
+};
+
+// ---------- Client accounts
+$("cform").addEventListener("submit", async e => {
+  e.preventDefault();
+  $("cbtn").disabled = true;
+  const name = $("cname").value.trim(), email = $("cemail").value.trim().toLowerCase();
+  try {
+    const uid = await createClientAccount(email, $("cpw").value);
+    await setDoc(doc(db, "users", uid), { name, email, role: "client", createdAt: serverTimestamp() });
+    $("cform").reset();
+    await loadAll();
+    msg("cmsg", `Client created: ${email}`);
+  } catch (err) {
+    msg("cmsg", err.code === "auth/email-already-in-use" ? "That email already has an account." : err.message, "err");
+  } finally { $("cbtn").disabled = false; }
+});
+
+$("logout").onclick = () => signOut(auth).then(() => location.replace("login.html"));
+
+requireRole("admin", async (user) => {
+  me = user;
+  $("who").textContent = user.email;
+  try { await loadAll(); fillForm(null); }
+  catch (err) { $("rlist").innerHTML = `<tr><td class="empty">Could not load: ${esc(err.message)}</td></tr>`; }
+});
+</script>
+</body>
+</html>
