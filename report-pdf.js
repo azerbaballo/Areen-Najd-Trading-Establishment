@@ -12,9 +12,9 @@ const INK = "#0b2a6b";                     // dark blue "pen" colour for entered
 const BLOCK_SIZE = 10;                     // font size for the ruled free-text areas
 
 export const REPORT_TYPES = {
-  IR: { code: "IR-F01", title: "Installation & Operation", titleAr: "تقرير تركيب وتشغيل", template: "IR-F01-template.pdf?v=2",
+  IR: { code: "IR-F01", title: "Installation & Operation", titleAr: "تقرير تركيب وتشغيل", template: "IR-F01-template.pdf?v=3",
         pageNames: ["Installation & Operation", "Machine Receipt"] },
-  MR: { code: "MR-F01", title: "Maintenance Report", titleAr: "تقرير صيانة", template: "MR-F01-template.pdf?v=2",
+  MR: { code: "MR-F01", title: "Maintenance Report", titleAr: "تقرير صيانة", template: "MR-F01-template.pdf?v=3",
         pageNames: ["Maintenance details & spare parts", "Service result, notes & signatures"] }
 };
 export const typeOf = r => (r && r.reportType === "MR" ? "MR" : "IR");
