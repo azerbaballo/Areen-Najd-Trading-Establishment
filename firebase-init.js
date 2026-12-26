@@ -35,7 +35,7 @@ export async function getRole(uid) {
 // Redirects away if the visitor is not signed in or lacks the required role.
 export function requireRole(role, onReady) {
   onAuthStateChanged(auth, async (user) => {
-    if (!user) { location.replace("login.html"); return; }
+    if (!user) { location.replace("login.html?next=" + encodeURIComponent(location.pathname.split("/").pop())); return; }
     const profile = await getRole(user.uid).catch(() => null);
     if (!profile || (role && profile.role !== role)) {
       if (profile?.role === "admin") location.replace("admin.html");

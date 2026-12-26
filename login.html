@@ -51,7 +51,9 @@ if (new URLSearchParams(location.search).get("e") === "noprofile")
 
 async function routeUser(user) {
   const p = await getRole(user.uid).catch(() => null);
-  if (p?.role === "admin") location.replace("admin.html");
+  const next = new URLSearchParams(location.search).get("next");
+  if (["logbook.html","care-plan.html","compliance.html"].includes(next)) location.replace(next);
+  else if (p?.role === "admin") location.replace("admin.html");
   else if (p?.role === "client") location.replace("portal.html");
   else show("msg", "Your account has no access profile yet. Please contact the administrator.");
 }
