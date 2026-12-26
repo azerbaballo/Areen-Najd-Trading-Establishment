@@ -34,5 +34,14 @@ service cloud.firestore {
         && request.resource.data.status == 'new';
       allow read, update, delete: if isAdmin();
     }
+
+    // Compliance Care Plan logbook: clients own entries, admin all
+    match /logbookEntries/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.machine is string && request.resource.data.machine.size() <= 80
+        && request.resource.data.kg is number && request.resource.data.kg >= 0;
+      allow update, delete: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+    }
   }
 }
