@@ -37,9 +37,10 @@ export function requireRole(role, onReady) {
   onAuthStateChanged(auth, async (user) => {
     if (!user) { location.replace("login.html?next=" + encodeURIComponent(location.pathname.split("/").pop())); return; }
     const profile = await getRole(user.uid).catch(() => null);
-    if (!profile || (role && profile.role !== role)) {
+    if (!profile || (role && !(Array.isArray(role) ? role.includes(profile.role) : profile.role === role))) {
       if (profile?.role === "admin") location.replace("admin.html");
-      else if (profile?.role === "client") location.replace("portal.html");
+      else if (profile?.role === "operator") location.replace("logbook.html");
+      else if (["client","staff"].includes(profile?.role)) location.replace("portal.html");
       else { await signOut(auth); location.replace("login.html?e=noprofile"); }
       return;
     }

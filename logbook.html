@@ -2,9 +2,9 @@
 <style>*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f7f8f4;color:#12200b}header{background:#12200b;color:#fff;padding:16px 20px}.wrap{max-width:1080px;margin:auto;padding:0 20px}.brand{font-weight:800}.brand small{display:block;color:#8fbc7a;letter-spacing:.12em;text-transform:uppercase;font-size:11px}main{padding:28px 0 50px}.card{background:#fff;border:1px solid #e6e8e0;border-radius:18px;padding:24px;margin-bottom:18px;box-shadow:0 10px 30px rgba(18,32,11,.07)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}label{display:block;font-weight:650;margin:10px 0 5px}input,select,textarea{width:100%;padding:11px;border:1px solid #cbd5c0;border-radius:10px;font:inherit}.btn{display:inline-block;padding:11px 17px;border-radius:999px;background:#2d5016;color:#fff!important;text-decoration:none;font-weight:700;border:0;cursor:pointer}.btn.alt{background:#fff;color:#2d5016!important;border:2px solid #2d5016}table{width:100%;border-collapse:collapse}th,td{padding:9px;border-bottom:1px solid #e6e8e0;text-align:left;font-size:14px}.msg{margin-top:12px;padding:12px;border-radius:10px;display:none}.show{display:block}.ok{background:#e8f0e1}.err{background:#fde8e8}.stat{font-size:28px;font-weight:800;color:#2d5016}@media print{header,form,.noprint{display:none}}</style></head><body>
 <header><div class="wrap"><div class="brand">AREEN NAJD<small>Compliance Care Plan · Incinerator Logbook</small></div></div></header>
 <main class="wrap">
-<p class="noprint"><a class="btn alt" href="index.html">← Homepage</a> <a class="btn alt" href="care-plan.html">Care Plan</a> <a class="btn alt" href="portal.html">My Reports</a> <button class="btn" id="logout">Sign out</button></p>
+<p class="noprint"><a class="btn alt" href="index.html">← Homepage</a> <a class="btn alt" href="care-plan.html">Care Plan</a> <a class="btn alt" href="compliance.html">Checklist</a> <a class="btn alt" href="portal.html">Reports</a> <button class="btn" id="logout">Sign out</button></p>
 <div class="card"><h1 style="margin-top:0">Incinerator Operating Logbook</h1><p id="who">Checking sign-in…</p>
-<div class="grid"><div><div class="stat" id="tEntries">0</div>Entries shown</div><div><div class="stat" id="tKg">0 kg</div>Waste burned</div><div><div class="stat" id="tFuel">0 L</div>Fuel used</div><div><div class="stat" id="tAsh">0 kg</div>Ash removed</div></div></div>
+<div class="grid" id="stats"><div><div class="stat" id="tEntries">0</div>Entries shown</div><div><div class="stat" id="tKg">0 kg</div>Waste burned</div><div><div class="stat" id="tFuel">0 L</div>Fuel used</div><div><div class="stat" id="tAsh">0 kg</div>Ash removed</div></div></div>
 <div class="card"><h2>Add burn entry</h2><form id="f"><div class="grid">
 <div><label>Date *</label><input id="date" type="date" required></div>
 <div><label>Machine *</label><input id="machine" required maxlength="80" placeholder="AIS 1870 / Serial"></div>
@@ -18,7 +18,7 @@
 <div><label>Operator</label><input id="operator" maxlength="60"></div>
 </div><label>Notes / abnormal event</label><textarea id="notes" rows="3" maxlength="500" placeholder="Smoke, shutdown, maintenance, manifest no.…"></textarea>
 <p><button class="btn" type="submit">Save Entry</button></p><div id="msg" class="msg"></div></form></div>
-<div class="card"><h2>Entries</h2><p class="noprint"><button class="btn alt" id="csv">Export CSV</button> <button class="btn alt" onclick="print()">Print / PDF</button></p>
+<div class="card"><h2>Entries</h2><p class="noprint" id="exportRow"><button class="btn alt" id="csv">Export CSV</button> <button class="btn alt" onclick="print()">Print / PDF</button></p>
 <div style="overflow-x:auto"><table><thead><tr><th>Date</th><th>Machine</th><th>Waste</th><th>kg</th><th>Temp °C</th><th>Fuel L</th><th>Ash kg</th><th>Operator</th><th>Notes</th></tr></thead><tbody id="rows"><tr><td colspan="9">Loading…</td></tr></tbody></table></div></div>
 </main>
 <script type="module">
@@ -26,13 +26,18 @@ import {auth,db,requireRole,signOut,addDoc,collection,query,where,getDocs,server
 const $=id=>document.getElementById(id);let user,profile,entries=[];
 $("date").value=new Date().toISOString().slice(0,10);
 $("logout").onclick=()=>signOut(auth).then(()=>location.href="login.html");
-async function load(){const q=profile.role==="admin"?query(collection(db,"logbookEntries")):query(collection(db,"logbookEntries"),where("ownerUid","==",user.uid));
+async function load(){const staff=["staff","client"].includes(profile.role);
+const q=profile.role==="admin"?query(collection(db,"logbookEntries")):staff&&profile.companyId?query(collection(db,"logbookEntries"),where("companyId","==",profile.companyId)):query(collection(db,"logbookEntries"),where("ownerUid","==",user.uid));
 const s=await getDocs(q);entries=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+if(profile.role==="operator"){const cut=new Date(Date.now()-7*864e5).toISOString().slice(0,10);entries=entries.filter(r=>(r.date||"")>=cut);}
 $("rows").innerHTML=entries.length?entries.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.machine)}</td><td>${esc(r.waste)}</td><td>${esc(r.kg)}</td><td>${esc(r.temp??"")}</td><td>${esc(r.fuel??"")}</td><td>${esc(r.ash??"")}</td><td>${esc(r.operator)}</td><td>${esc(r.notes)}</td></tr>`).join(""):'<tr><td colspan="9">No entries yet. Add your first burn above.</td></tr>';
 const sum=k=>entries.reduce((a,r)=>a+(+r[k]||0),0);$("tEntries").textContent=entries.length;$("tKg").textContent=sum("kg").toLocaleString()+" kg";$("tFuel").textContent=sum("fuel").toLocaleString()+" L";$("tAsh").textContent=sum("ash").toLocaleString()+" kg";}
-requireRole(null,async(u,p)=>{user=u;profile=p;$("who").textContent=`Signed in as ${u.email} (${p.role})`;try{await load()}catch(e){$("rows").innerHTML=`<tr><td colspan="9">Could not load: ${esc(e.code)}</td></tr>`}});
+requireRole(null,async(u,p)=>{user=u;profile=p;$("who").textContent=`Signed in as ${u.email} (${p.role}${p.companyId?" · "+p.companyId:""})`;
+if(p.role!=="admin"&&p.planActive===false){document.querySelectorAll("main .card").forEach((c,i)=>{if(i>0)c.style.display="none"});$("who").innerHTML="<b>Your plan is deactivated.</b> Please contact Areen Najd to reactivate access.";return;}
+if(p.role==="operator"){$("stats").style.display="none";$("exportRow").style.display="none";$("who").textContent+=" — Operator: enter data, view your last 7 days. Summary/print is for Staff.";}
+try{await load()}catch(e){$("rows").innerHTML=`<tr><td colspan="9">Could not load: ${esc(e.code)}</td></tr>`}});
 $("f").addEventListener("submit",async e=>{e.preventDefault();const m=$("msg");m.className="msg show ok";m.textContent="Saving…";
-try{await addDoc(collection(db,"logbookEntries"),{ownerUid:user.uid,ownerEmail:user.email,date:$("date").value,machine:$("machine").value.trim(),waste:$("waste").value,kg:+$("kg").value,start:$("start").value,end:$("end").value,temp:$("temp").value?+$("temp").value:null,fuel:$("fuel").value?+$("fuel").value:null,ash:$("ash").value?+$("ash").value:null,operator:$("operator").value.trim(),notes:$("notes").value.trim(),createdAt:serverTimestamp()});
+try{await addDoc(collection(db,"logbookEntries"),{ownerUid:user.uid,ownerEmail:user.email,companyId:profile.companyId||user.uid,date:$("date").value,machine:$("machine").value.trim(),waste:$("waste").value,kg:+$("kg").value,start:$("start").value,end:$("end").value,temp:$("temp").value?+$("temp").value:null,fuel:$("fuel").value?+$("fuel").value:null,ash:$("ash").value?+$("ash").value:null,operator:$("operator").value.trim(),notes:$("notes").value.trim(),createdAt:serverTimestamp()});
 m.textContent="Entry saved.";e.target.reset();$("date").value=new Date().toISOString().slice(0,10);await load();}
 catch(err){m.className="msg show err";m.textContent="Could not save: "+err.code;}});
 $("csv").onclick=()=>{const head=["date","machine","waste","kg","start","end","temp","fuel","ash","operator","notes"];const csv=[head.join(","),...entries.map(r=>head.map(k=>`"${String(r[k]??"").replaceAll('"','""')}"`).join(","))].join("\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="incinerator-logbook.csv";a.click();};

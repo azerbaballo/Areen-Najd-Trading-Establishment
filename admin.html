@@ -12,7 +12,7 @@
 <div class="topbar">
   <div class="brand">Areen Najd — Admin</div>
   <span class="who" id="who"></span>
-  <a class="btn sm" href="logbook.html" style="text-decoration:none">📋 Logbook</a> <a class="btn sm" href="care-plan.html" style="text-decoration:none">Care Plan</a> <button class="btn sm" id="logout">Sign out</button>
+  <nav class="an-nav"><a href="index.html">Home</a><a href="compliance.html">Checklist</a><a href="care-plan.html">Care Plan</a><a href="logbook.html">📋 Logbook</a><a href="portal.html">Reports</a></nav> <button class="btn sm" id="logout">Sign out</button>
 </div>
 
 <div class="wrap">
@@ -178,6 +178,9 @@
         <label>Client / Company name</label><input id="cname" dir="auto" required>
         <label>Email (used to log in)</label><input id="cemail" type="email" required>
         <label>Temporary password (min. 6 characters)</label><input id="cpw" type="text" minlength="6" required>
+        <label>Client type</label><select id="crole"><option value="staff">Staff — view/print all summary reports</option><option value="operator">Operator — enter data, own last 7 days only</option><option value="client">Client (legacy staff)</option></select>
+        <label>Company ID (same for staff + operators of one company)</label><input id="ccompany" placeholder="e.g. tanmiah-riyadh">
+        <label style="display:flex;gap:8px;align-items:center"><input id="cplan" type="checkbox" checked style="width:auto"> Plan active</label>
         <div class="actions"><button class="btn" type="submit" id="cbtn">Create client</button></div>
         <p class="muted">Give the client their email and temporary password. They can set their own password with “Forgot password?” on the login page, or you can send them a reset email from the list.</p>
         <div id="cmsg" class="msg"></div>
@@ -186,7 +189,7 @@
     <div class="card">
       <h2>Clients</h2>
       <table class="list">
-        <thead><tr><th>Name</th><th>Email</th><th>Reports</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Email / Type / Company</th><th>Plan</th><th>Reports</th><th></th></tr></thead>
         <tbody id="clist"></tbody>
       </table>
     </div>
@@ -386,13 +389,17 @@ function renderClients() {
   $("clientUid").innerHTML = `<option value="">— select client —</option>` +
     clients.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.email)})</option>`).join("");
   $("clist").innerHTML = clients.length ? clients.map(c => `
-    <tr><td dir="auto">${esc(c.name)}</td><td>${esc(c.email)}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td>
-      <td style="text-align:right"><button class="btn sm ghost" data-reset="${esc(c.email)}">Send password reset</button></td></tr>`).join("")
-    : `<tr><td colspan="4" class="empty">No clients yet.</td></tr>`;
+    <tr><td dir="auto">${esc(c.name)}</td><td>${esc(c.email)}<br><span class="muted">${esc(c.role||"client")} · ${esc(c.companyId||"—")}</span></td><td>${c.planActive===false?'<span class="badge draft">Deactivated</span>':'<span class="badge published">Active</span>'}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td>
+      <td style="text-align:right"><button class="btn sm ghost" data-plan="${c.id}">${c.planActive===false?"Activate plan":"Deactivate plan"}</button> <button class="btn sm ghost" data-reset="${esc(c.email)}">Send password reset</button></td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No clients yet.</td></tr>`;
   const types = [...new Set(reports.map(r => r.machineType).filter(Boolean))];
   $("machineTypes").innerHTML = types.map(t => `<option value="${esc(t)}">`).join("");
 }
 $("clist").addEventListener("click", async e => {
+  const pb = e.target.closest("button[data-plan]");
+  if (pb) { const c = clients.find(x=>x.id===pb.dataset.plan); pb.disabled=true;
+    try { await updateDoc(doc(db,"users",c.id),{planActive:c.planActive===false}); await loadAll(); msg("cmsg",`Plan ${c.planActive===false?"activated":"deactivated"} for ${c.email}.`); }
+    catch(err){ msg("cmsg",err.message,"err"); } return; }
   const b = e.target.closest("button[data-reset]"); if (!b) return;
   b.disabled = true;
   try { await sendPasswordResetEmail(auth, b.dataset.reset, { url: location.origin + "/login.html" }); msg("cmsg", `Password reset email sent to ${b.dataset.reset}.`); }
@@ -403,7 +410,7 @@ $("clist").addEventListener("click", async e => {
 async function loadAll() {
   const [rs, cs] = await Promise.all([
     getDocs(collection(db, "reports")),
-    getDocs(query(collection(db, "users"), where("role", "==", "client")))
+    Promise.all(["client","staff","operator"].map(r=>getDocs(query(collection(db,"users"),where("role","==",r))))).then(a=>({docs:a.flatMap(x=>x.docs)}))
   ]);
   reports = rs.docs.map(d => ({ id: d.id, ...d.data() }))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.reportNo).localeCompare(String(a.reportNo)));
@@ -451,7 +458,7 @@ $("cform").addEventListener("submit", async e => {
   const name = $("cname").value.trim(), email = $("cemail").value.trim().toLowerCase();
   try {
     const uid = await createClientAccount(email, $("cpw").value);
-    await setDoc(doc(db, "users", uid), { name, email, role: "client", createdAt: serverTimestamp() });
+    await setDoc(doc(db, "users", uid), { name, email, role: $("crole").value, companyId: $("ccompany").value.trim() || uid, planActive: $("cplan").checked, createdAt: serverTimestamp() });
     $("cform").reset();
     await loadAll();
     msg("cmsg", `Client created: ${email}`);

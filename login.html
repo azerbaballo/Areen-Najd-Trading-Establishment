@@ -37,7 +37,7 @@
     <p style="margin:14px 0 0;text-align:center"><a href="#" id="back">← Back to sign in</a></p>
   </div>
 
-  <p class="muted" style="text-align:center"><a href="index.html">← Back to website</a></p>
+  <p class="muted" style="text-align:center"><a href="index.html">← Back to website</a> · <a href="compliance.html">Checklist</a> · <a href="care-plan.html">Care Plan</a></p>
 </div>
 
 <script type="module">
@@ -54,7 +54,8 @@ async function routeUser(user) {
   const next = new URLSearchParams(location.search).get("next");
   if (["logbook.html","care-plan.html","compliance.html"].includes(next)) location.replace(next);
   else if (p?.role === "admin") location.replace("admin.html");
-  else if (p?.role === "client") location.replace("portal.html");
+  else if (p?.role === "operator") location.replace("logbook.html");
+  else if (["client","staff"].includes(p?.role)) location.replace("portal.html");
   else show("msg", "Your account has no access profile yet. Please contact the administrator.");
 }
 onAuthStateChanged(auth, u => { if (u) routeUser(u); });

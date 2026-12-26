@@ -1,47 +1,41 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
     function signedIn() { return request.auth != null; }
-    function isAdmin() {
-      return signedIn() &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
-    }
-
-    // User profiles: role = "admin" or "client"
+    function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return signedIn() && profile().role == 'admin'; }
+    function planActive() { return signedIn() && profile().get('planActive', true) != false; }
+    function isStaff() { return signedIn() && profile().role in ['staff','client']; }
+    function isOperator() { return signedIn() && profile().role == 'operator'; }
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
-      allow write: if isAdmin();          // only admin creates/edits profiles
-    }
-
-    // Reports: admin has full control; a client can only read
-    // their OWN reports, and only after they are published.
-    match /reports/{id} {
-      allow read: if isAdmin() ||
-        (signedIn() && resource.data.clientUid == request.auth.uid
-                    && resource.data.status == 'published');
       allow write: if isAdmin();
     }
-
-    // Compliance Care Plan audit booking requests (public form)
+    match /reports/{id} {
+      allow read: if isAdmin() || (planActive() && isStaff() && resource.data.clientUid == request.auth.uid && resource.data.status == 'published');
+      allow write: if isAdmin();
+    }
     match /auditRequests/{id} {
-      allow create: if request.resource.data.keys().hasOnly(
-          ['company','name','email','phone','city','machine','waste','plan','notes','status','createdAt'])
+      allow create: if request.resource.data.keys().hasOnly(['company','name','email','phone','city','machine','waste','plan','notes','status','createdAt'])
         && request.resource.data.company is string && request.resource.data.company.size() > 0 && request.resource.data.company.size() <= 120
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
         && request.resource.data.email is string && request.resource.data.email.size() <= 120
         && request.resource.data.phone is string && request.resource.data.phone.size() <= 30
+        && request.resource.data.city is string && request.resource.data.city.size() <= 80
+        && request.resource.data.machine is string && request.resource.data.machine.size() <= 120
+        && request.resource.data.notes is string && request.resource.data.notes.size() <= 1000
         && request.resource.data.status == 'new';
       allow read, update, delete: if isAdmin();
     }
-
-    // Compliance Care Plan logbook: clients own entries, admin all
     match /logbookEntries/{id} {
-      allow read: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid
+      allow read: if isAdmin() || (planActive() && (
+        (isStaff() && resource.data.companyId == profile().get('companyId',''))
+        || ((isOperator() || isStaff()) && resource.data.ownerUid == request.auth.uid
+            && (!isOperator() || resource.data.createdAt >= request.time - duration.value(7, 'd')))));
+      allow create: if planActive() && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.machine is string && request.resource.data.machine.size() <= 80
         && request.resource.data.kg is number && request.resource.data.kg >= 0;
-      allow update, delete: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow update, delete: if isAdmin() || (planActive() && resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid);
     }
   }
 }
