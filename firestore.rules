@@ -22,5 +22,17 @@ service cloud.firestore {
                     && resource.data.status == 'published');
       allow write: if isAdmin();
     }
+
+    // Compliance Care Plan audit booking requests (public form)
+    match /auditRequests/{id} {
+      allow create: if request.resource.data.keys().hasOnly(
+          ['company','name','email','phone','city','machine','waste','plan','notes','status','createdAt'])
+        && request.resource.data.company is string && request.resource.data.company.size() > 0 && request.resource.data.company.size() <= 120
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.email is string && request.resource.data.email.size() <= 120
+        && request.resource.data.phone is string && request.resource.data.phone.size() <= 30
+        && request.resource.data.status == 'new';
+      allow read, update, delete: if isAdmin();
+    }
   }
 }
