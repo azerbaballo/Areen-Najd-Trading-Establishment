@@ -199,9 +199,10 @@
 
 <script type="module">
 import {
-  auth, db, requireRole, signOut, createClientAccount, esc, sendPasswordResetEmail,
+  auth, db, requireRole, signOut, createClientAccount, esc,
   doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, getDocs, serverTimestamp
 } from "./firebase-init.js";
+import { sendPasswordReset } from "./reset-mail.js";
 import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf, linesNeeded, LIMITS, fmtDate, fmtMoney,
          fontsReady, REPORT_TYPES, typeOf, partsTotal } from "./report-pdf.js";
 
@@ -402,7 +403,7 @@ $("clist").addEventListener("click", async e => {
     catch(err){ msg("cmsg",err.message,"err"); } return; }
   const b = e.target.closest("button[data-reset]"); if (!b) return;
   b.disabled = true;
-  try { await sendPasswordResetEmail(auth, b.dataset.reset, { url: location.origin + "/login.html" }); msg("cmsg", `Password reset email sent to ${b.dataset.reset}.`); }
+  try { await sendPasswordReset(b.dataset.reset); msg("cmsg", `Password reset email sent to ${b.dataset.reset}.`); }
   catch (err) { msg("cmsg", err.message, "err"); }
   finally { b.disabled = false; }
 });
