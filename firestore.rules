@@ -5,37 +5,82 @@ service cloud.firestore {
     function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function isAdmin() { return signedIn() && profile().role == 'admin'; }
     function planActive() { return signedIn() && profile().get('planActive', true) != false; }
-    function isStaff() { return signedIn() && profile().role in ['staff','client']; }
-    function isOperator() { return signedIn() && profile().role == 'operator'; }
+    // Staff client = supervisor of one company ('client' is the old name of the same role).
+    function isStaff() { return planActive() && profile().role in ['staff', 'client']; }
+    // Operator client = enters data, cannot change it afterwards.
+    function isOperator() { return planActive() && profile().role == 'operator'; }
+    // An account without a company ID is its own company.
+    function myCompany() {
+      let c = profile().get('companyId', '');
+      return c == '' ? request.auth.uid : c;
+    }
+
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow write: if isAdmin();
     }
-    match /reports/{id} {
-      allow read: if isAdmin() || (planActive() && isStaff() && resource.data.clientUid == request.auth.uid && resource.data.status == 'published');
-      allow write: if isAdmin();
-    }
-    match /auditRequests/{id} {
-      allow create: if request.resource.data.keys().hasOnly(['company','name','email','phone','city','machine','waste','plan','notes','status','createdAt'])
-        && request.resource.data.company is string && request.resource.data.company.size() > 0 && request.resource.data.company.size() <= 120
-        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
-        && request.resource.data.email is string && request.resource.data.email.size() <= 120
-        && request.resource.data.phone is string && request.resource.data.phone.size() <= 30
-        && request.resource.data.city is string && request.resource.data.city.size() <= 80
-        && request.resource.data.machine is string && request.resource.data.machine.size() <= 120
-        && request.resource.data.notes is string && request.resource.data.notes.size() <= 1000
-        && request.resource.data.status == 'new';
-      allow read, update, delete: if isAdmin();
+
+    // Logbook: staff clients manage all entries of their company; operators create and view their own.
+    function validEntry(d) {
+      return d.keys().hasOnly(['ownerUid','ownerEmail','companyId','createdAt','updatedAt','updatedByUid','updatedByEmail',
+          'date','machine','waste','kg','start','end','temp','fuel','ash','operator','notes'])
+        && d.date is string && d.date.size() == 10
+        && d.machine is string && d.machine.size() > 0 && d.machine.size() <= 80
+        && d.kg is number && d.kg >= 0
+        && d.operator is string && d.operator.size() <= 60
+        && d.notes is string && d.notes.size() <= 500;
     }
     match /logbookEntries/{id} {
-      allow read: if isAdmin() || (planActive() && (
-        (isStaff() && resource.data.companyId == profile().get('companyId',''))
-        || ((isOperator() || isStaff()) && resource.data.ownerUid == request.auth.uid
-            && (!isOperator() || resource.data.createdAt >= request.time - duration.value(7, 'd')))));
-      allow create: if planActive() && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.machine is string && request.resource.data.machine.size() <= 80
-        && request.resource.data.kg is number && request.resource.data.kg >= 0;
-      allow update, delete: if isAdmin() || (planActive() && resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == request.auth.uid);
+      allow read: if isAdmin()
+        || (isStaff() && resource.data.companyId == myCompany())
+        || (isOperator() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAdmin()
+        || ((isStaff() || isOperator())
+          && request.resource.data.ownerUid == request.auth.uid
+          && request.resource.data.ownerEmail == request.auth.token.email
+          && request.resource.data.companyId == myCompany()
+          && request.resource.data.createdAt == request.time
+          && validEntry(request.resource.data));
+      allow update: if isAdmin()
+        || (isStaff() && resource.data.companyId == myCompany()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerUid','ownerEmail','companyId','createdAt'])
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.updatedByEmail == request.auth.token.email
+          && request.resource.data.updatedAt == request.time
+          && validEntry(request.resource.data));
+      allow delete: if isAdmin() || (isStaff() && resource.data.companyId == myCompany());
+    }
+
+    // Reports: written by admin. A staff client can read published ones of the company,
+    // and add the customer signature once when the admin asked for it.
+    function myReport() {
+      return isStaff() && resource.data.status == 'published'
+        && (resource.data.clientUid == request.auth.uid || resource.data.companyId == myCompany());
+    }
+    match /reports/{id} {
+      allow read: if isAdmin() || myReport();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (myReport() && resource.data.signRequested == true && resource.data.sigPerson == ''
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['sigPerson','personInCharge','signedAt','signedByUid','signedByEmail'])
+          && request.resource.data.sigPerson.size() < 300000
+          && request.resource.data.sigPerson.matches('data:image/png;base64,[A-Za-z0-9+/=]+')
+          && request.resource.data.personInCharge is string
+          && request.resource.data.personInCharge.size() > 0 && request.resource.data.personInCharge.size() <= 80
+          && request.resource.data.signedAt == request.time
+          && request.resource.data.signedByUid == request.auth.uid
+          && request.resource.data.signedByEmail == request.auth.token.email);
+    }
+
+    // Compliance Care Plan: public audit booking requests (validated, create-only)
+    match /auditRequests/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['company','name','email','phone','city','machine','waste','plan','notes','status','createdAt'])
+        && request.resource.data.company is string && request.resource.data.company.size() > 0 && request.resource.data.company.size() < 200
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() < 200
+        && request.resource.data.email is string && request.resource.data.email.size() > 3 && request.resource.data.email.size() < 200
+        && request.resource.data.status == 'new';
+      allow read, update, delete: if isAdmin();
     }
   }
 }

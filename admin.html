@@ -135,6 +135,8 @@
               <label>Signature (draw below)</label>
               <canvas class="sigpad" id="sigPersonPad"></canvas>
               <div class="sigrow"><span class="muted">Sign with mouse or finger</span><button type="button" class="btn sm ghost" data-clear="person">Clear</button></div>
+              <label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px"><input type="checkbox" id="signRequested" style="width:auto"> Ask the staff client to sign</label>
+              <div class="muted" id="signInfo"></div>
             </div>
             <div>
               <label><span class="ir-only">Engineer / إسم المهندس</span><span class="mr-only">Eng. Name &amp; Sign / اسم وتوقيع المهندس</span></label><input id="engineer" dir="auto">
@@ -178,8 +180,8 @@
         <label>Client / Company name</label><input id="cname" dir="auto" required>
         <label>Email (used to log in)</label><input id="cemail" type="email" required>
         <label>Temporary password (min. 6 characters)</label><input id="cpw" type="text" minlength="6" required>
-        <label>Client type</label><select id="crole"><option value="staff">Staff — view/print all summary reports</option><option value="operator">Operator — enter data, own last 7 days only</option><option value="client">Client (legacy staff)</option></select>
-        <label>Company ID (same for staff + operators of one company)</label><input id="ccompany" placeholder="e.g. tanmiah-riyadh">
+        <label>Client type</label><select id="crole"><option value="staff">Staff client — supervisor: view, edit, delete, download, sign</option><option value="operator">Operator client — enter data and view own entries only</option></select>
+        <label>Company ID (must be the same for the staff and operators of one company)</label><input id="ccompany" list="companyIds" placeholder="e.g. tanmiah-riyadh" required>
         <label style="display:flex;gap:8px;align-items:center"><input id="cplan" type="checkbox" checked style="width:auto"> Plan active</label>
         <div class="actions"><button class="btn" type="submit" id="cbtn">Create client</button></div>
         <p class="muted">Give the client their email and temporary password. They can set their own password with “Forgot password?” on the login page, or you can send them a reset email from the list.</p>
@@ -196,13 +198,15 @@
   </section>
 </div>
 <datalist id="machineTypes"></datalist>
+<datalist id="companyIds"></datalist>
 
 <script type="module">
 import {
   auth, db, requireRole, signOut, createClientAccount, esc,
-  doc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, getDocs, serverTimestamp
+  doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection, query, where, getDocs, serverTimestamp
 } from "./firebase-init.js";
 import { sendPasswordReset } from "./reset-mail.js";
+import { SigPad } from "./sig-pad.js";
 import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf, linesNeeded, LIMITS, fmtDate, fmtMoney,
          fontsReady, REPORT_TYPES, typeOf, partsTotal } from "./report-pdf.js";
 
@@ -212,6 +216,8 @@ const TYPE_FIELDS = {
   IR: { text: ["location", "reason", "machineCondition"], radios: ["installStatus"] },
   MR: { text: ["requestDate", "faults", "initialCost", "customerNotes", "noReason", "notes"], radios: ["maintType", "warranty", "serviceDone", "satisfaction"] }
 };
+const ROLE_NAMES = { staff: "Staff client", client: "Staff client", operator: "Operator client" };
+const cleanCompany = s => s.trim().toLowerCase().replace(/\s+/g, "-");
 let me, reports = [], clients = [], currentId = null, costManual = false;
 
 const msg = (box, t, cls = "ok") => { $(box).textContent = t; $(box).className = `msg show ${cls}`; if (cls === "ok") setTimeout(() => $(box).className = "msg", 4000); };
@@ -228,49 +234,6 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
 });
 
 // ---------- Signature pads
-class SigPad {
-  constructor(canvas) {
-    this.cv = canvas; this.value = ""; this.drawing = false;
-    canvas.addEventListener("pointerdown", e => { this.drawing = true; this.cv.setPointerCapture(e.pointerId); this.last = this.pt(e); this.dot(this.last); });
-    canvas.addEventListener("pointermove", e => { if (!this.drawing) return; const p = this.pt(e); this.line(this.last, p); this.last = p; });
-    const end = () => { if (!this.drawing) return; this.drawing = false; this.value = this.export(); };
-    canvas.addEventListener("pointerup", end); canvas.addEventListener("pointerleave", end); canvas.addEventListener("pointercancel", end);
-    window.addEventListener("resize", () => this.resize());
-    this.resize();
-  }
-  resize() {
-    const r = this.cv.getBoundingClientRect(); if (!r.width) return;
-    const d = window.devicePixelRatio || 1;
-    this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d);
-    this.c = this.cv.getContext("2d"); this.c.setTransform(d, 0, 0, d, 0, 0);
-    this.c.strokeStyle = this.c.fillStyle = "#0b2a6b"; this.c.lineWidth = 2.2; this.c.lineCap = this.c.lineJoin = "round";
-    this.show(this.value);
-  }
-  pt(e) { const r = this.cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-  dot(p) { this.c.beginPath(); this.c.arc(p.x, p.y, 1.1, 0, Math.PI * 2); this.c.fill(); }
-  line(a, b) { this.c.beginPath(); this.c.moveTo(a.x, a.y); this.c.lineTo(b.x, b.y); this.c.stroke(); }
-  clear() { this.value = ""; if (!this.c) return; this.c.save(); this.c.setTransform(1, 0, 0, 1, 0, 0); this.c.clearRect(0, 0, this.cv.width, this.cv.height); this.c.restore(); }
-  show(src) {
-    this.clear(); this.value = src || ""; if (!src || !this.c) return;
-    const img = new Image();
-    img.onload = () => {
-      const r = this.cv.getBoundingClientRect();
-      const k = Math.min((r.width - 20) / img.width, (r.height - 16) / img.height, 1);
-      this.c.drawImage(img, 10, (r.height - img.height * k) / 2, img.width * k, img.height * k);
-    };
-    img.src = src;
-  }
-  export() { // crop to the ink and return a PNG data URL
-    const { width: w, height: h } = this.cv, d = this.c.getImageData(0, 0, w, h).data;
-    let x0 = w, y0 = h, x1 = -1, y1 = -1;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 20) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    if (x1 < 0) return "";
-    const pad = 4; x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad); x1 = Math.min(w - 1, x1 + pad); y1 = Math.min(h - 1, y1 + pad);
-    const out = document.createElement("canvas"); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1;
-    out.getContext("2d").drawImage(this.cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
-    return out.toDataURL("image/png");
-  }
-}
 const pads = { person: new SigPad($("sigPersonPad")), engineer: new SigPad($("sigEngineerPad")) };
 document.querySelectorAll("[data-clear]").forEach(b => b.onclick = () => pads[b.dataset.clear].clear());
 
@@ -347,6 +310,8 @@ function formData() {
   const c = clients.find(x => x.id === d.clientUid);
   d.clientName = c?.name || ""; d.clientEmail = c?.email || "";
   d.sigPerson = pads.person.value; d.sigEngineer = pads.engineer.value;
+  d.companyId = c ? c.companyId || c.id : "";
+  d.signRequested = $("signRequested").checked;
   d.pages = { p1: $("pageP1").checked, p2: $("pageP2").checked };
   return d;
 }
@@ -362,6 +327,10 @@ function fillForm(r) {
   costManual = !!(r && r.initialCost !== "" && r.initialCost != null && Math.abs(Number(r.initialCost) - partsTotal(r.parts)) > 0.001);
   renderParts(r?.parts || []);
   pads.person.show(r?.sigPerson || ""); pads.engineer.show(r?.sigEngineer || "");
+  $("signRequested").checked = r ? r.signRequested === true : true;
+  $("signInfo").textContent = r?.signedByUid
+    ? `Signed by ${r.personInCharge} (${r.signedByEmail}) on ${r.signedAt?.toDate?.().toLocaleString("en-GB") ?? ""}. If you change the report, clear the signature so the client signs again.`
+    : "The staff client can sign after you publish the report, if the box above is empty.";
   $("pageP1").checked = r?.pages?.p1 !== false; $("pageP2").checked = r?.pages?.p2 !== false;
   $("delBtn").disabled = !r;
   applyType(); renderReports();
@@ -380,7 +349,7 @@ function renderReports() {
   $("rlist").innerHTML = list.length ? list.map(r => `
     <tr class="click ${r.id === currentId ? "sel" : ""}" data-id="${r.id}">
       <td><b>${esc(r.reportNo)}</b> · ${esc(fmtDate(r.date))}<br><span class="muted" dir="auto">${esc(REPORT_TYPES[typeOf(r)].title)} · ${esc(r.customerName)}${r.serialNo ? " · S/N " + esc(r.serialNo) : ""}</span></td>
-      <td style="text-align:right"><span class="badge ${esc(r.status)}">${esc(r.status)}</span></td>
+      <td style="text-align:right"><span class="badge ${esc(r.status)}">${esc(r.status)}</span>${r.signedByUid ? '<br><span class="badge published">client signed</span>' : r.status === "published" && r.signRequested && !r.sigPerson ? '<br><span class="badge draft">awaiting signature</span>' : ""}</td>
     </tr>`).join("") : `<tr><td class="empty">No reports yet. Click “+ New”.</td></tr>`;
 }
 $("rlist").onclick = e => { const tr = e.target.closest("tr[data-id]"); if (tr) fillForm(reports.find(r => r.id === tr.dataset.id)); };
@@ -388,15 +357,40 @@ $("rsearch").oninput = renderReports;
 
 function renderClients() {
   $("clientUid").innerHTML = `<option value="">— select client —</option>` +
-    clients.map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.email)})</option>`).join("");
+    clients.filter(c => c.role !== "operator" || reports.some(r => r.clientUid === c.id)).map(c => `<option value="${c.id}">${esc(c.name)} (${esc(c.email)})</option>`).join("");
   $("clist").innerHTML = clients.length ? clients.map(c => `
-    <tr><td dir="auto">${esc(c.name)}</td><td>${esc(c.email)}<br><span class="muted">${esc(c.role||"client")} · ${esc(c.companyId||"—")}</span></td><td>${c.planActive===false?'<span class="badge draft">Deactivated</span>':'<span class="badge published">Active</span>'}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td>
-      <td style="text-align:right"><button class="btn sm ghost" data-plan="${c.id}">${c.planActive===false?"Activate plan":"Deactivate plan"}</button> <button class="btn sm ghost" data-reset="${esc(c.email)}">Send password reset</button></td></tr>`).join("")
+    <tr><td dir="auto">${esc(c.name)}</td><td>${esc(c.email)}<br><span class="muted">${ROLE_NAMES[c.role]} · ${esc(c.companyId||"no company ID")}</span></td><td>${c.planActive===false?'<span class="badge draft">Deactivated</span>':'<span class="badge published">Active</span>'}</td><td>${reports.filter(r => r.clientUid === c.id).length}</td>
+      <td style="text-align:right"><button class="btn sm ghost" data-edit="${c.id}">Change type / company</button> <button class="btn sm ghost" data-plan="${c.id}">${c.planActive===false?"Activate plan":"Deactivate plan"}</button> <button class="btn sm ghost" data-reset="${esc(c.email)}">Send password reset</button></td></tr>`).join("")
     : `<tr><td colspan="5" class="empty">No clients yet.</td></tr>`;
+  $("companyIds").innerHTML = [...new Set(clients.map(c => c.companyId).filter(Boolean))].map(t => `<option value="${esc(t)}">`).join("");
   const types = [...new Set(reports.map(r => r.machineType).filter(Boolean))];
   $("machineTypes").innerHTML = types.map(t => `<option value="${esc(t)}">`).join("");
 }
+// Change a client's type or company. Records still filed under the account itself (no company ID yet) move to the new company.
+async function saveClient(c, role, companyId) {
+  const mine = x => !x.companyId || x.companyId === c.id;
+  const logs = (await getDocs(query(collection(db, "logbookEntries"), where("ownerUid", "==", c.id)))).docs;
+  for (const d of logs) if (mine(d.data())) await updateDoc(d.ref, { companyId });
+  for (const r of reports) if (r.clientUid === c.id && mine(r)) await updateDoc(doc(db, "reports", r.id), { companyId });
+  await updateDoc(doc(db, "users", c.id), { role, companyId });
+}
+$("clist").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target, c = clients.find(x => x.id === f.dataset.id), companyId = cleanCompany(f.company.value);
+  if (!companyId) return msg("cmsg", "Please enter a company ID.", "err");
+  f.save.disabled = true;
+  try { await saveClient(c, f.role.value, companyId); await loadAll(); msg("cmsg", `Saved: ${c.email} is now ${ROLE_NAMES[f.role.value]} of ${companyId}.`); }
+  catch (err) { f.save.disabled = false; msg("cmsg", err.message, "err"); }
+});
 $("clist").addEventListener("click", async e => {
+  const eb = e.target.closest("button[data-edit]");
+  if (eb) { const c = clients.find(x => x.id === eb.dataset.edit), open = $("clist").querySelector("tr.editing");
+    open?.remove(); if (open?.dataset.id === c.id) return;
+    eb.closest("tr").insertAdjacentHTML("afterend", `<tr class="editing" data-id="${c.id}"><td colspan="5"><form data-id="${c.id}" class="row">
+      <div><label>Client type</label><select name="role"><option value="staff">Staff client</option><option value="operator"${c.role === "operator" ? " selected" : ""}>Operator client</option></select></div>
+      <div><label>Company ID</label><input name="company" list="companyIds" required value="${esc(c.companyId === c.id ? "" : c.companyId)}"></div>
+      <div><label>&nbsp;</label><button class="btn sm" name="save" type="submit">Save</button></div></form></td></tr>`);
+    return; }
   const pb = e.target.closest("button[data-plan]");
   if (pb) { const c = clients.find(x=>x.id===pb.dataset.plan); pb.disabled=true;
     try { await updateDoc(doc(db,"users",c.id),{planActive:c.planActive===false}); await loadAll(); msg("cmsg",`Plan ${c.planActive===false?"activated":"deactivated"} for ${c.email}.`); }
@@ -431,7 +425,16 @@ $("rform").addEventListener("submit", async e => {
   $("saveBtn").disabled = true;
   try {
     d.updatedAt = serverTimestamp(); d.updatedBy = me.email;
-    if (currentId) await setDoc(doc(db, "reports", currentId), { ...d, createdAt: reports.find(r => r.id === currentId)?.createdAt ?? null, createdBy: reports.find(r => r.id === currentId)?.createdBy ?? me.email });
+    if (currentId) {
+      const old = reports.find(r => r.id === currentId), now = (await getDoc(doc(db, "reports", currentId))).data();
+      // The client may have signed while this form was open: never overwrite that signature.
+      if (now?.signedByUid && now.sigPerson !== old?.sigPerson) {
+        await loadAll(); fillForm(reports.find(r => r.id === currentId));
+        return msg("rmsg", "The client signed this report while you had it open. It is now reloaded with the signature, and your last changes were not saved.", "err");
+      }
+      if (now?.signedByUid && d.sigPerson === now.sigPerson) for (const k of ["signedAt", "signedByUid", "signedByEmail"]) d[k] = now[k];
+      await setDoc(doc(db, "reports", currentId), { ...d, createdAt: old?.createdAt ?? null, createdBy: old?.createdBy ?? me.email });
+    }
     else { d.createdAt = serverTimestamp(); d.createdBy = me.email; currentId = (await addDoc(collection(db, "reports"), d)).id; }
     await loadAll();
     fillForm(reports.find(r => r.id === currentId));
@@ -456,10 +459,11 @@ $("delBtn").onclick = async () => {
 $("cform").addEventListener("submit", async e => {
   e.preventDefault();
   $("cbtn").disabled = true;
-  const name = $("cname").value.trim(), email = $("cemail").value.trim().toLowerCase();
+  const name = $("cname").value.trim(), email = $("cemail").value.trim().toLowerCase(), companyId = cleanCompany($("ccompany").value);
+  if (!companyId) { $("cbtn").disabled = false; return msg("cmsg", "Please enter a company ID.", "err"); }
   try {
     const uid = await createClientAccount(email, $("cpw").value);
-    await setDoc(doc(db, "users", uid), { name, email, role: $("crole").value, companyId: $("ccompany").value.trim() || uid, planActive: $("cplan").checked, createdAt: serverTimestamp() });
+    await setDoc(doc(db, "users", uid), { name, email, role: $("crole").value, companyId, planActive: $("cplan").checked, createdAt: serverTimestamp() });
     $("cform").reset();
     await loadAll();
     msg("cmsg", `Client created: ${email}`);
