@@ -41,7 +41,7 @@ const mode = p.get("mode"), code = p.get("oobCode");
 
 const friendly = err => ({
   "auth/expired-action-code": "This link has expired. Please request a new one from the sign-in page.",
-  "auth/invalid-action-code": "This link is invalid or has already been used. Please request a new one from the sign-in page.",
+  "auth/invalid-action-code": "This link was already used, or a newer email replaced it. Please open the newest reset email, or request a new one from the sign-in page.",
   "auth/user-disabled": "This account has been disabled. Please contact Areen Najd.",
   "auth/user-not-found": "No account was found for this link.",
   "auth/weak-password": "That password is too weak. Please choose a longer one."
