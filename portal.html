@@ -26,14 +26,31 @@
     </div>
     <div id="msg" class="msg"></div>
   </div>
+  <div class="card hidden" id="signCard">
+    <h2>Sign report <span id="signNo"></span> <span class="muted" style="font-weight:400">/ توقيع التقرير</span></h2>
+    <p class="muted">Please view the report first. After you send your signature, you cannot change it.</p>
+    <form id="signForm">
+      <label>Your name / الاسم</label><input id="signName" dir="auto" maxlength="80" required style="max-width:380px">
+      <label>Signature / التوقيع</label>
+      <canvas class="sigpad" id="signPad" style="max-width:520px"></canvas>
+      <div class="actions"><button class="btn ok" type="submit" id="signSend">Send signature</button>
+        <button class="btn ghost" type="button" id="signView">View report</button>
+        <button class="btn ghost" type="button" id="signClear">Clear</button>
+        <button class="btn ghost" type="button" id="signCancel">Cancel</button></div>
+    </form>
+  </div>
 </div>
 
 <script type="module">
-import { auth, db, requireRole, signOut, collection, query, where, getDocs, esc } from "./firebase-init.js";
+import { auth, db, requireRole, signOut, collection, query, where, getDocs, doc, updateDoc, serverTimestamp, esc } from "./firebase-init.js";
 import { buildReportPdf, pdfFileName, viewPdf, printPdf, downloadPdf, fmtDate, REPORT_TYPES, typeOf } from "./report-pdf.js";
 
+import { SigPad } from "./sig-pad.js";
+
 const $ = id => document.getElementById(id);
-let reports = [];
+let reports = [], me, company, signing = null;
+const pad = new SigPad($("signPad"));
+const needsSign = r => r.signRequested === true && !r.sigPerson;
 const result = r => typeOf(r) === "MR"
   ? ({ yes: "Maintenance done", no: "Maintenance not done" }[r.serviceDone] || "—")
   : ({ done: "Installed & operating", not_done: "Not installed / not operating" }[r.installStatus] || "—");
@@ -46,8 +63,9 @@ function render() {
       <td style="white-space:nowrap">${esc(fmtDate(r.date))}</td>
       <td>${esc(REPORT_TYPES[typeOf(r)].title)}<br><span class="muted">${esc(r.reportNo)}</span></td>
       <td dir="auto">${esc(r.machineType)}</td><td>${esc(r.serialNo)}</td>
-      <td>${esc(result(r))}</td>
+      <td>${esc(result(r))}${needsSign(r) ? '<br><span class="badge draft">Needs your signature</span>' : r.signedByUid ? '<br><span class="badge published">Signed</span>' : ""}</td>
       <td style="text-align:right;white-space:nowrap">
+        ${needsSign(r) ? `<button class="btn sm ok" data-a="sign" data-id="${r.id}">Sign</button>` : ""}
         <button class="btn sm ghost" data-a="view" data-id="${r.id}">View</button>
         <button class="btn sm ghost" data-a="print" data-id="${r.id}">Print</button>
         <button class="btn sm" data-a="dl" data-id="${r.id}">Download</button>
@@ -58,6 +76,7 @@ function render() {
 $("rows").addEventListener("click", e => {
   const b = e.target.closest("button[data-a]"); if (!b) return;
   const r = reports.find(x => x.id === b.dataset.id); if (!r) return;
+  if (b.dataset.a === "sign") return openSign(r);
   const make = () => buildReportPdf(r);
   const fail = err => { $("msg").textContent = "Could not create the PDF: " + err.message; $("msg").className = "msg show err"; };
   if (b.dataset.a === "view") viewPdf(make).catch(fail);
@@ -65,17 +84,46 @@ $("rows").addEventListener("click", e => {
   else downloadPdf(make, pdfFileName(r)).catch(fail);
 });
 $("search").addEventListener("input", render);
+
+// ---------- Signature asked for by the admin
+const note = (t, cls) => { $("msg").textContent = t; $("msg").className = `msg show ${cls}`; };
+function openSign(r) {
+  signing = r; $("signNo").textContent = r.reportNo; $("signName").value = r.personInCharge || "";
+  $("signCard").classList.remove("hidden"); pad.clear(); pad.resize();
+  $("signCard").scrollIntoView({ behavior: "smooth" });
+}
+function closeSign() { signing = null; $("signCard").classList.add("hidden"); }
+$("signClear").onclick = () => pad.clear();
+$("signCancel").onclick = closeSign;
+$("signView").onclick = () => viewPdf(() => buildReportPdf(signing)).catch(err => note("Could not create the PDF: " + err.message, "err"));
+$("signForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const r = signing, name = $("signName").value.trim();
+  if (!name || !pad.value) return alert("Please write your name and draw your signature.");
+  $("signSend").disabled = true;
+  try {
+    await updateDoc(doc(db, "reports", r.id), { sigPerson: pad.value, personInCharge: name, signedAt: serverTimestamp(), signedByUid: me.uid, signedByEmail: me.email });
+    closeSign(); await load(); note(`Thank you. Report ${r.reportNo} is signed.`, "ok");
+  } catch (err) { closeSign(); await load().catch(() => {}); note("Could not sign: " + (err.code === "permission-denied" ? "this report is already signed or no longer open for signature." : err.message), "err"); }
+  finally { $("signSend").disabled = false; }
+});
+
+async function load() {
+  // Reports of the whole company, plus older ones addressed only to this account.
+  const get = (f, v) => getDocs(query(collection(db, "reports"), where(f, "==", v), where("status", "==", "published")));
+  const snaps = await Promise.all([get("companyId", company), get("clientUid", me.uid)]);
+  reports = [...new Map(snaps.flatMap(s => s.docs).map(d => [d.id, { id: d.id, ...d.data() }])).values()]
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  render();
+}
 $("logout").onclick = () => signOut(auth).then(() => location.replace("login.html"));
 
 requireRole(["client","staff"], async (user, profile) => {
+  me = user; company = profile.companyId || user.uid;
   $("who").textContent = profile.name ? `${profile.name} (${user.email})` : user.email;
   if (profile.planActive === false) { $("rows").innerHTML = `<tr><td colspan="6" class="empty"><b>Your plan is deactivated.</b> Please contact Areen Najd to reactivate access.</td></tr>`; return; }
   try {
-    const snap = await getDocs(query(collection(db, "reports"),
-      where("clientUid", "==", user.uid), where("status", "==", "published")));
-    reports = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    render();
+    await load();
   } catch (err) {
     $("rows").innerHTML = `<tr><td colspan="6" class="empty">Could not load reports: ${esc(err.message)}</td></tr>`;
   }
